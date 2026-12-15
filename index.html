@@ -1126,7 +1126,7 @@
           <span id="syncStatus" class="sync-status">未設定</span>
         </div>
         <div class="sync-desc">
-          單字和日打紀錄會同步到你私人的 GitHub repo
+          單字、日打紀錄和會話教材會同步到你私人的 GitHub repo
           （a-note-data 的 jp-vocab.json，和英文版分開）。每一台裝置貼一次和 A.note 相同的 token 就好，
           之後打開 app、改完單字都會自動同步。token 只存在這台裝置，不會上傳。
         </div>
@@ -1331,6 +1331,14 @@
       const PRACTICE_KEY = 'jp_vocab_practice_v1';
       const SYNC_KEY = 'jp_vocab_sync_v1';
       const DELETED_KEY = 'jp_vocab_deleted_v1';
+      // Shared with the conversation app (same sync file jp-vocab.json):
+      // lessons + starred words travel in the same snapshot so neither
+      // app wipes the other's data when it pushes.
+      const LESSONS_KEY = 'jp_vocab_lessons_v1';
+      const STARRED_KEY = 'jp_vocab_starred_v1';
+      const DELETED_LESSONS_KEY = 'jp_vocab_deleted_lessons_v1';
+      const CONVERSATION_KEY = 'jp_minimal_app_v1';
+      const DEFAULT_LESSON_IDS = ['lesson-day20', 'lesson-day17'];
       var syncReady = false;
       var syncApplying = false;
 
@@ -1833,6 +1841,7 @@
           return;
         }
 
+        const starredMap = currentStarred();
         vocabList.innerHTML = filtered
           .map((item, idx) => {
             const num = String(idx + 1).padStart(2, '0');
@@ -1844,6 +1853,7 @@
                     <span class="vocab-index">${num}</span>
                     <span class="vocab-word">${escapeHtml(item.word)}</span>
                     ${item.reading ? `<span class="vocab-reading">${escapeHtml(item.reading)}</span>` : ''}
+                    ${isStarredItem(item, starredMap) ? '<span class="vocab-reading" title="待加強">★</span>' : ''}
                     ${item.pos ? `<span class="vocab-pos">${escapeHtml(item.pos)}</span>` : ''}
                   </div>
                   <div class="vocab-card-actions">
@@ -2373,6 +2383,7 @@
           example: String(raw.example || '')
         };
         if (raw.updatedAt) item.updatedAt = String(raw.updatedAt);
+        if (raw.source && typeof raw.source === 'object') item.source = raw.source;
         return item;
       }
 
@@ -2417,7 +2428,110 @@
             }
           }
         }
-        return { data, deleted, practice: practiceStats };
+        return {
+          data,
+          deleted,
+          practice: practiceStats,
+          lessons: normalizeLessons(raw.lessons),
+          deletedLessons: normalizeDeletedMap(raw.deletedLessons),
+          starred: normalizeStarred(raw.starred)
+        };
+      }
+
+      const LESSON_FIELDS = [
+        'id', 'date', 'title', 'situation', 'japanese', 'hiragana', 'chinese',
+        'english', 'comparison', 'contrastSentence', 'altJapanese',
+        'altHiragana', 'altChinese', 'altEnglish', 'vocab'
+      ];
+
+      function normalizeLessons(raw) {
+        if (!Array.isArray(raw)) return [];
+        return raw
+          .filter((l) => l && typeof l === 'object' && String(l.id || '').trim())
+          .map((l) => {
+            const lesson = {};
+            LESSON_FIELDS.forEach((f) => { lesson[f] = String(l[f] || ''); });
+            lesson.practicedCount = Number(l.practicedCount) || 0;
+            lesson.needsReview = Boolean(l.needsReview);
+            lesson.updatedAt = String(l.updatedAt || '');
+            return lesson;
+          });
+      }
+
+      function normalizeDeletedMap(raw) {
+        const out = {};
+        if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+          for (const [id, at] of Object.entries(raw)) {
+            if (at) out[id] = String(at);
+          }
+        }
+        return out;
+      }
+
+      // Starred words from the conversation app. Old format was
+      // { "word（reading）": true }; new format carries a timestamp so
+      // un-starring on one device is not resurrected by another.
+      function normalizeStarred(raw) {
+        const out = {};
+        if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+          for (const [key, value] of Object.entries(raw)) {
+            if (value === true) out[key] = { starred: true, at: '' };
+            else if (value && typeof value === 'object') {
+              out[key] = { starred: Boolean(value.starred), at: String(value.at || '') };
+            }
+          }
+        }
+        return out;
+      }
+
+      function mergeStarred(a, b) {
+        const merged = {};
+        for (const source of [a || {}, b || {}]) {
+          for (const [key, entry] of Object.entries(source)) {
+            const cur = merged[key];
+            if (
+              !cur ||
+              entry.at > cur.at ||
+              (entry.at === cur.at && entry.starred && !cur.starred)
+            ) {
+              merged[key] = entry;
+            }
+          }
+        }
+        return merged;
+      }
+
+      function mergeLessons(local, remote, deletedLessons) {
+        const byId = new Map();
+        const consider = (lesson) => {
+          const cur = byId.get(lesson.id);
+          if (!cur) { byId.set(lesson.id, lesson); return; }
+          const winner =
+            lesson.updatedAt > cur.updatedAt ||
+            (lesson.updatedAt === cur.updatedAt &&
+              stableStringify(lesson) > stableStringify(cur))
+              ? lesson
+              : cur;
+          byId.set(lesson.id, {
+            ...winner,
+            practicedCount: Math.max(cur.practicedCount || 0, lesson.practicedCount || 0)
+          });
+        };
+        (local || []).forEach(consider);
+        (remote || []).forEach(consider);
+        const deleted = { ...(deletedLessons || {}) };
+        for (const [id, lesson] of [...byId.entries()]) {
+          const deletedAt = deleted[id];
+          if (!deletedAt) continue;
+          if (deletedAt >= (lesson.updatedAt || '')) byId.delete(id);
+          else delete deleted[id];
+        }
+        const lessons = [...byId.values()].sort(
+          (a, b) =>
+            b.date.localeCompare(a.date) ||
+            (b.updatedAt || '').localeCompare(a.updatedAt || '')
+        );
+        return { lessons, deletedLessons: deleted };
       }
 
       function mergePracticeStats(a, b) {
@@ -2508,13 +2622,23 @@
           if (items.length) data[dateKey] = items;
         }
 
+        const deletedLessons = {};
+        for (const source of [local.deletedLessons, remote.deletedLessons]) {
+          for (const [id, at] of Object.entries(source || {})) {
+            if (!deletedLessons[id] || at > deletedLessons[id]) deletedLessons[id] = at;
+          }
+        }
+        const lessonMerge = mergeLessons(local.lessons, remote.lessons, deletedLessons);
         return {
-          version: 1,
+          version: 2,
           app: 'jp-vocab',
           updatedAt: new Date().toISOString(),
           data,
           deleted,
-          practice: mergePracticeStats(local.practice, remote.practice)
+          practice: mergePracticeStats(local.practice, remote.practice),
+          lessons: lessonMerge.lessons,
+          deletedLessons: lessonMerge.deletedLessons,
+          starred: mergeStarred(local.starred, remote.starred)
         };
       }
 
@@ -2529,23 +2653,67 @@
               pos: item.pos || '',
               meaning: item.meaning || '',
               example: item.example || '',
-              updatedAt: item.updatedAt || ''
+              updatedAt: item.updatedAt || '',
+              source: item.source || null
             }))
             .sort((a, b) => a.id.localeCompare(b.id));
         }
         return stableStringify({
           data,
           deleted: snapshot.deleted || {},
-          practice: snapshot.practice || {}
+          practice: snapshot.practice || {},
+          lessons: [...(snapshot.lessons || [])].sort((a, b) => a.id.localeCompare(b.id)),
+          deletedLessons: snapshot.deletedLessons || {},
+          starred: snapshot.starred || {}
         });
       }
 
+      function readJsonKey(key) {
+        try {
+          const parsed = JSON.parse(localStorage.getItem(key) || 'null');
+          return parsed && typeof parsed === 'object' ? parsed : null;
+        } catch (e) {
+          return null;
+        }
+      }
+
+      // Lessons/starred live in the conversation app. Same-origin, its
+      // storage is readable directly; otherwise use the carry-through
+      // copies from the last sync so pushing never wipes them.
+      function localBridgeData() {
+        const conversation = readJsonKey(CONVERSATION_KEY);
+        const lessons =
+          conversation && Array.isArray(conversation.lessons)
+            ? conversation.lessons
+            : readJsonKey(LESSONS_KEY) || [];
+        const starred =
+          conversation && conversation.starredVocab
+            ? conversation.starredVocab
+            : readJsonKey(STARRED_KEY) || {};
+        return {
+          lessons,
+          starred,
+          deletedLessons: readJsonKey(DELETED_LESSONS_KEY) || {}
+        };
+      }
+
       function buildLocalSnapshot(remote) {
+        const bridge = localBridgeData();
         const local = normalizeSnapshot({
           data: state.store,
           deleted: deletedWords,
-          practice: practice.stats
+          practice: practice.stats,
+          lessons: bridge.lessons,
+          deletedLessons: bridge.deletedLessons,
+          starred: bridge.starred
         });
+        // A fresh conversation app only has its sample lessons: don't
+        // merge them into the real lesson bank.
+        if (remote && local.lessons.length > 0 &&
+            local.lessons.every((l) => DEFAULT_LESSON_IDS.includes(l.id)) &&
+            (remote.lessons || []).some((l) => !DEFAULT_LESSON_IDS.includes(l.id))) {
+          local.lessons = [];
+        }
         // A fresh device only has the sample words: take the remote copy
         // instead of merging the samples into the real word bank.
         if (remote && isPristineSeedData(local.data)) {
@@ -2664,6 +2832,22 @@
           saveStore(state.store);
           saveDeletedWords();
           savePracticeStats();
+          try {
+            localStorage.setItem(LESSONS_KEY, JSON.stringify(snapshot.lessons || []));
+            localStorage.setItem(STARRED_KEY, JSON.stringify(snapshot.starred || {}));
+            localStorage.setItem(DELETED_LESSONS_KEY, JSON.stringify(snapshot.deletedLessons || {}));
+            // Same-origin: hand lessons/starred back to the conversation
+            // app in its own storage, keeping its active lesson/tab.
+            const conversation = readJsonKey(CONVERSATION_KEY);
+            if (conversation && Array.isArray(conversation.lessons)) {
+              conversation.lessons = snapshot.lessons || [];
+              conversation.starredVocab = snapshot.starred || {};
+              if (!conversation.lessons.some((l) => l.id === conversation.activeId)) {
+                conversation.activeId = conversation.lessons[0] ? conversation.lessons[0].id : '';
+              }
+              localStorage.setItem(CONVERSATION_KEY, JSON.stringify(conversation));
+            }
+          } catch (e) {}
         } finally {
           syncApplying = false;
         }
@@ -2687,7 +2871,7 @@
               const local = buildLocalSnapshot(remote.snapshot);
               const merged = mergeSnapshots(
                 local,
-                remote.snapshot || { data: {}, deleted: {}, practice: {} }
+                remote.snapshot || { data: {}, deleted: {}, practice: {}, lessons: [], deletedLessons: {}, starred: {} }
               );
               const remoteCanonical = remote.snapshot
                 ? canonicalSnapshot(remote.snapshot)
@@ -2825,6 +3009,21 @@
         return entry && entry.done ? entry.done : 0;
       }
 
+      function currentStarred() {
+        return normalizeStarred(localBridgeData().starred);
+      }
+
+      function isStarredItem(item, starredMap) {
+        if (!item) return false;
+        const map = starredMap || currentStarred();
+        const keys = [
+          item.reading ? `${item.word}（${item.reading}）` : item.word,
+          item.word,
+          item.reading ? `${item.word}|${item.reading}` : item.word
+        ];
+        return keys.some((k) => map[k] && map[k].starred);
+      }
+
       function practiceTarget(item) {
         if (!item) return '';
         if (practice.mode === 'reading' && String(item.reading || '').trim()) {
@@ -2858,8 +3057,14 @@
             const j = Math.floor(Math.random() * (i + 1));
             [items[i], items[j]] = [items[j], items[i]];
           }
-          // Words practiced least come first, so new words get typed sooner
-          items.sort((a, b) => practiceCount(a) - practiceCount(b));
+          // ★待加強 words first, then least-practiced, so weak words
+          // get typed sooner
+          const starredMap = currentStarred();
+          items.sort(
+            (a, b) =>
+              Number(isStarredItem(b, starredMap)) - Number(isStarredItem(a, starredMap)) ||
+              practiceCount(a) - practiceCount(b)
+          );
         }
         return items;
       }
@@ -2930,6 +3135,7 @@
         practicePos.textContent = item.pos || '';
         const doneCount = practiceCount(item);
         practiceMeaning.textContent =
+          (isStarredItem(item) ? '★ 待加強　·　' : '') +
           (item.meaning || '') + (doneCount > 0 ? `　·　已練 ${doneCount} 輪` : '');
         practiceExample.style.display = item.example ? 'block' : 'none';
         practiceExample.textContent = item.example || '';
