@@ -2653,6 +2653,98 @@
           }
         }
 
+        // Dedupe same-date duplicates: the same word entered on two devices
+        // gets different ids, so id-merge alone keeps both copies (English
+        // VOCAB doubled 109 -> 218 this way). Collapse same date + same
+        // word + same reading to the most complete/newest copy and
+        // tombstone the rest so stale devices cannot resurrect them.
+        // The same word on different dates is intentional review: kept.
+        // Katakana and hiragana readings compare as equivalent.
+        const kanaKey = (s) =>
+          String(s || '').replace(/[\u30a1-\u30f6]/g, (c) =>
+            String.fromCharCode(c.charCodeAt(0) - 0x60)
+          );
+        const wordKey = (item) =>
+          String(item.word || '').replace(/\s+/g, ' ').trim() +
+          '|' +
+          kanaKey(item.reading).replace(/\s+/g, ' ').trim();
+        const completeness = (item) =>
+          (item.meaning || '').length +
+          (item.example || '').length +
+          (item.pos || '').length +
+          (item.reading || '').length +
+          (item.source ? 1000 : 0); // keep the lesson link when present
+        const byDateWord = new Map();
+        for (const [id, winner] of winners.entries()) {
+          const key = winner.date + '|' + wordKey(winner.item);
+          if (!byDateWord.has(key)) byDateWord.set(key, []);
+          byDateWord.get(key).push({ id, winner });
+        }
+        for (const group of byDateWord.values()) {
+          if (group.length < 2) continue;
+          group.sort((a, b) => {
+            const scoreDiff =
+              completeness(b.winner.item) - completeness(a.winner.item);
+            if (scoreDiff) return scoreDiff;
+            const atDiff = (b.winner.item.updatedAt || '').localeCompare(
+              a.winner.item.updatedAt || ''
+            );
+            if (atDiff) return atDiff;
+            return a.id.localeCompare(b.id);
+          });
+          const keep = group[0];
+          const tombstoneAt = [
+            new Date().toISOString(),
+            keep.winner.item.updatedAt || ''
+          ].sort().pop();
+          for (const dup of group.slice(1)) {
+            winners.delete(dup.id);
+            if (!deleted[dup.id] || tombstoneAt > deleted[dup.id]) {
+              deleted[dup.id] = tombstoneAt;
+            }
+          }
+        }
+
+        // Seed words duplicated across dates: a device first opened later
+        // creates the same 5 sample words under that day's date. When the
+        // original seed copy exists, drop later exact copies of the sample
+        // text (a re-added word with the user's own meaning/example stays).
+        const seedText = {
+          '曖昧': '曖昧的、含糊的|曖昧な返事をした。',
+          '丁寧': '禮貌的、仔細的|丁寧に説明してくれた。',
+          '遠慮': '客氣、顧慮；謝絕|遠慮なくどうぞ。',
+          '承知': '知道、同意、答應|承知しました。',
+          '段取り': '安排、步驟、準備|段取りを決めてから始める。'
+        };
+        const seedGroups = new Map();
+        for (const [id, winner] of winners.entries()) {
+          const key = String(winner.item.word || '').trim();
+          if (!(key in seedText)) continue;
+          if (!seedGroups.has(key)) seedGroups.set(key, []);
+          seedGroups.get(key).push({ id, winner });
+        }
+        for (const [key, group] of seedGroups.entries()) {
+          if (group.length < 2) continue;
+          if (!group.some((g) => String(g.id).startsWith('seed-'))) continue;
+          group.sort((a, b) => a.winner.date.localeCompare(b.winner.date));
+          const keep = group[0];
+          const tombstoneAt = [
+            new Date().toISOString(),
+            keep.winner.item.updatedAt || ''
+          ].sort().pop();
+          for (const dup of group.slice(1)) {
+            const text =
+              (dup.winner.item.meaning || '') +
+              '|' +
+              (dup.winner.item.example || '');
+            if (text !== seedText[key]) continue;
+            winners.delete(dup.id);
+            if (!deleted[dup.id] || tombstoneAt > deleted[dup.id]) {
+              deleted[dup.id] = tombstoneAt;
+            }
+          }
+        }
+
         // Keep each device's own ordering where possible: local order first,
         // then remote-only words in remote order.
         const data = {};
