@@ -64,10 +64,31 @@
     /* Header matching minimalist reference */
     .top-header {
       display: grid;
-      grid-template-columns: 44px 1fr 44px;
+      grid-template-columns: 44px 1fr auto;
       align-items: center;
       margin-bottom: 24px;
     }
+
+    .header-right {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+    }
+
+    /* Small sync label next to the copy icon, above the word list */
+    .sync-mini {
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      color: var(--faint);
+      padding: 8px 4px;
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+      transition: color 0.15s ease;
+    }
+    .sync-mini:hover { color: var(--ink); }
+    .sync-mini.ok { color: var(--accent); }
+    .sync-mini.error { color: var(--danger); }
 
     .icon-btn {
       width: 40px;
@@ -1006,6 +1027,7 @@
         min-height: auto;
       }
       #backBtn,
+      #syncMiniBtn,
       #openOutputBtn,
       .date-strip,
       .utility-row,
@@ -1059,12 +1081,15 @@
         <div id="headerTitle" class="header-title">TODAY</div>
         <div id="headerSubtitle" class="header-subtitle">06 DEC</div>
       </div>
-      <button id="openOutputBtn" class="icon-btn muted" title="檢視與複製排版輸出" aria-label="檢視與複製排版輸出">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-          <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
-          <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
-        </svg>
-      </button>
+      <div class="header-right">
+        <button id="syncMiniBtn" class="sync-mini" type="button" title="跨裝置同步">sync</button>
+        <button id="openOutputBtn" class="icon-btn muted" title="檢視與複製排版輸出" aria-label="檢視與複製排版輸出">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+          </svg>
+        </button>
+      </div>
     </header>
 
     <!-- Main Day View -->
@@ -1118,25 +1143,6 @@
           <button id="exportBackupBtn" class="mini-action" type="button">匯出備份</button>
           <button id="importBackupBtn" class="mini-action" type="button">匯入備份</button>
           <input id="importFileInput" type="file" accept=".json,application/json" style="display: none;" />
-        </div>
-      </div>
-      <div class="sync-card">
-        <div class="sync-card-head">
-          <span class="sync-card-title">跨裝置同步</span>
-          <span id="syncStatus" class="sync-status">未設定</span>
-        </div>
-        <div class="sync-desc">
-          單字、日打紀錄和會話教材會同步到你私人的 GitHub repo
-          （a-note-data 的 jp-vocab.json，和英文版分開）。每一台裝置貼一次和 A.note 相同的 token 就好，
-          之後打開 app、改完單字都會自動同步。token 只存在這台裝置，不會上傳。
-        </div>
-        <div class="sync-row">
-          <input id="syncTokenInput" class="sync-token-input" type="password"
-                 placeholder="貼上和 A.note 相同的 token"
-                 autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"
-                 aria-label="GitHub token" />
-          <button id="syncNowBtn" class="btn-primary" type="button">保存並同步</button>
-          <button id="syncClearTokenBtn" class="btn-secondary" type="button" style="display: none;">清除 token</button>
         </div>
       </div>
       <div id="archiveList" class="archive-list"></div>
@@ -1323,6 +1329,39 @@
     </div>
   </div>
 
+  <!-- Cross-device Sync Sheet -->
+  <div id="syncModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="syncModalTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div id="syncModalTitle" class="modal-title">跨裝置同步・與會話 app 互通</div>
+        <button id="closeSyncBtn" class="icon-btn muted" aria-label="關閉">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+      <div class="sync-desc">
+        單字、日打紀錄和會話教材會同步到你私人的 GitHub repo
+        （a-note-data 的 jp-vocab.json，和英文版分開）。每一台裝置貼一次和 A.note 相同的 token 就好，
+        之後打開 app、改完單字都會自動同步。token 只存在這台裝置，不會上傳。
+      </div>
+      <div class="sync-row">
+        <input id="syncTokenInput" class="sync-token-input" type="password"
+               placeholder="貼上和 A.note 相同的 token"
+               autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"
+               aria-label="GitHub token" />
+      </div>
+      <div class="modal-footer" style="justify-content: space-between;">
+        <span id="syncStatus" class="sync-status">未設定</span>
+        <div style="display: flex; gap: 8px;">
+          <button id="syncClearTokenBtn" class="btn-secondary" type="button" style="display: none;">清除 token</button>
+          <button id="syncNowBtn" class="btn-primary" type="button">保存並同步</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <script>
@@ -1479,6 +1518,9 @@
       const importBackupBtn = document.getElementById('importBackupBtn');
       const importFileInput = document.getElementById('importFileInput');
       const archiveList = document.getElementById('archiveList');
+      const syncMiniBtn = document.getElementById('syncMiniBtn');
+      const syncModal = document.getElementById('syncModal');
+      const closeSyncBtn = document.getElementById('closeSyncBtn');
       const syncStatus = document.getElementById('syncStatus');
       const syncTokenInput = document.getElementById('syncTokenInput');
       const syncNowBtn = document.getElementById('syncNowBtn');
@@ -2329,6 +2371,18 @@
       function setSyncStatus(text, kind) {
         syncStatus.textContent = text;
         syncStatus.className = 'sync-status' + (kind ? ' ' + kind : '');
+        // The header only shows a small sync label; full text lives in the sheet
+        const timeMatch = String(text).match(/(\d{2}:\d{2})/);
+        syncMiniBtn.textContent =
+          kind === 'ok'
+            ? 'sync ✓' + (timeMatch ? ' ' + timeMatch[1] : '')
+            : kind === 'error'
+              ? 'sync !'
+              : text === '同步中…'
+                ? 'sync …'
+                : 'sync';
+        syncMiniBtn.className = 'sync-mini' + (kind ? ' ' + kind : '');
+        syncMiniBtn.title = '跨裝置同步：' + text;
         syncClearTokenBtn.style.display = syncConfig.token ? 'inline-block' : 'none';
         syncTokenInput.placeholder = syncConfig.token
           ? 'token 已保存（要換再貼新的）'
@@ -2917,7 +2971,20 @@
         syncTimer = setTimeout(() => syncNow(false), delay == null ? 1200 : delay);
       }
 
-      syncNowBtn.addEventListener('click', () => {
+      syncMiniBtn.addEventListener('click', () => {
+        syncModal.classList.add('open');
+        if (!syncConfig.token) {
+          setTimeout(() => syncTokenInput.focus(), 50);
+        }
+      });
+      closeSyncBtn.addEventListener('click', () => {
+        syncModal.classList.remove('open');
+      });
+      syncModal.addEventListener('click', (e) => {
+        if (e.target === syncModal) syncModal.classList.remove('open');
+      });
+
+      syncNowBtn.addEventListener('click', async () => {
         const entered = syncTokenInput.value.trim();
         if (entered) {
           syncConfig.token = entered;
@@ -2929,7 +2996,8 @@
           syncTokenInput.focus();
           return;
         }
-        syncNow(true);
+        const ok = await syncNow(true);
+        if (ok) syncModal.classList.remove('open');
       });
 
       syncClearTokenBtn.addEventListener('click', () => {
