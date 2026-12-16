@@ -647,6 +647,25 @@
       margin-top: 18px;
       flex-wrap: wrap;
     }
+    body.keyboard-open .top-header,
+    body.keyboard-open .practice-controls,
+    body.keyboard-open .practice-session,
+    body.keyboard-open .practice-hint,
+    body.keyboard-open #practiceCard .practice-actions {
+      display: none !important;
+    }
+    body.keyboard-open .practice-card {
+      padding: 16px 18px 18px;
+      margin-top: 0;
+    }
+    body.keyboard-open .practice-word.sentence {
+      font-size: 20px;
+      line-height: 1.65;
+    }
+    body.keyboard-open .practice-meaning { margin-top: 8px; }
+    body.keyboard-open .practice-dots { margin-top: 10px; }
+    body.keyboard-open .practice-input { margin-top: 10px; }
+
     .practice-session {
       margin-top: 16px;
       text-align: center;
@@ -3777,6 +3796,7 @@
       }
 
       function exitPractice() {
+        document.body.classList.remove('keyboard-open');
         if ('speechSynthesis' in window) window.speechSynthesis.cancel();
         state.view = 'day';
         render();
@@ -3893,6 +3913,22 @@
       practiceInput.addEventListener('input', (e) => {
         if (practice.composing || e.isComposing) return;
         checkPracticeInput();
+      });
+
+      practiceInput.addEventListener('focus', () => {
+        document.body.classList.add('keyboard-open');
+        setTimeout(() => {
+          const card = document.getElementById('practiceCard');
+          if (card) {
+            window.scrollTo({
+              top: Math.max(0, card.getBoundingClientRect().top + window.scrollY - 8),
+              behavior: 'instant'
+            });
+          }
+        }, 80);
+      });
+      practiceInput.addEventListener('blur', () => {
+        setTimeout(() => document.body.classList.remove('keyboard-open'), 120);
       });
 
       practiceInput.addEventListener('keydown', (e) => {
