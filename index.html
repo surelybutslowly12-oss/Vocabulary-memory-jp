@@ -467,6 +467,34 @@
       gap: 6px;
       margin-bottom: 14px;
     }
+    .practice-controls .controls-label.scope-label {
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 3px 7px;
+      background-color: var(--surface);
+      color: var(--muted);
+    }
+    .reps-toggle {
+      display: none;
+      align-items: center;
+      gap: 4px;
+      font-size: 11px;
+      color: var(--faint);
+    }
+    .reps-toggle button {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--muted);
+      border-radius: 999px;
+      padding: 4px 9px;
+      font-size: 11px;
+      cursor: pointer;
+    }
+    .reps-toggle button.active {
+      background: var(--ink, #1a1a1a);
+      color: #fff;
+      border-color: transparent;
+    }
     .practice-controls .controls-label {
       font-size: 11px;
       font-weight: 600;
@@ -1203,7 +1231,7 @@
         <button id="practiceModeQuizBtn" class="pill-toggle" type="button">過去問</button>
       </div>
       <div class="practice-controls">
-        <span class="controls-label">範圍</span>
+        <span class="controls-label scope-label">範圍</span>
         <button id="practiceScopeAllBtn" class="pill-toggle active" type="button">全部</button>
         <button id="practiceScopeDayBtn" class="pill-toggle" type="button">這一天</button>
         <span class="controls-spacer"></span>
@@ -1254,6 +1282,11 @@
 
         <div class="practice-actions">
           <button id="practiceSkipBtn" class="btn-secondary" type="button">跳過這字</button>
+          <span id="quizRepsToggle" class="reps-toggle">
+            <button type="button" data-reps="1">1次</button>
+            <button type="button" data-reps="2">2次</button>
+            <button type="button" data-reps="3">3次</button>
+          </span>
           <button id="practiceExitBtn" class="btn-secondary" type="button">結束練習</button>
         </div>
       </div>
@@ -3186,6 +3219,11 @@
 
       // ---- Typing Practice: see a word, type it 3 times, next word ----
       const PRACTICE_REPS = 3;
+      function repsTarget() {
+        if (practice.mode !== 'quiz') return PRACTICE_REPS;
+        const saved = Number(localStorage.getItem('jp_vocab_quiz_reps_v1'));
+        return [1, 2, 3].includes(saved) ? saved : 2;
+      }
       const practice = {
         scope: 'all', // 'all' | 'day'
         order: 'shuffle', // 'shuffle' | 'list'
@@ -3571,6 +3609,11 @@
         practiceModeSentenceBtn.classList.toggle('active', practice.mode === 'sentence');
         practiceModeQuizBtn.classList.toggle('active', practice.mode === 'quiz');
         quizSubjectRow.style.display = practice.mode === 'quiz' ? 'flex' : 'none';
+        document.getElementById('quizRepsToggle').style.display =
+          practice.mode === 'quiz' ? 'inline-flex' : 'none';
+        document.querySelectorAll('#quizRepsToggle button').forEach((btn) => {
+          btn.classList.toggle('active', Number(btn.dataset.reps) === repsTarget());
+        });
         practiceAutoSpeakBtn.classList.toggle('active', practice.autoSpeak);
 
         const hasWords = practice.queue.length > 0;
@@ -3681,9 +3724,9 @@
           dot.classList.toggle('filled', i < practice.reps);
         });
         practiceRepLabel.textContent =
-          practice.reps >= PRACTICE_REPS
+          practice.reps >= repsTarget()
             ? '三次都打完了'
-            : `打第 ${practice.reps + 1} / ${PRACTICE_REPS} 次`;
+            : `打第 ${practice.reps + 1} / ${repsTarget()} 次`;
       }
 
       function updatePracticeSession() {
@@ -3748,7 +3791,7 @@
         updatePracticeSession();
 
         const item = currentPracticeItem();
-        if (practice.reps >= PRACTICE_REPS) {
+        if (practice.reps >= repsTarget()) {
           practice.sessionWords++;
           const key = practiceKey(item);
           const entry = practice.stats[key] || { done: 0, last: '' };
@@ -3765,7 +3808,7 @@
             showPracticeWord();
           }, 700);
         } else {
-          practiceHint.textContent = `好，再打 ${PRACTICE_REPS - practice.reps} 次`;
+          practiceHint.textContent = `好，再打 ${repsTarget() - practice.reps} 次`;
           autoSpeakPractice(item);
           setTimeout(() => {
             practiceInput.value = '';
@@ -3785,7 +3828,7 @@
         practiceDoneCard.style.display = 'block';
         const total = practice.queue.length;
         practiceDoneDesc.innerHTML =
-          `${total} ${(practice.mode === 'sentence' || practice.mode === 'quiz') ? '個句子' : '個字'}，每個都打了 ${PRACTICE_REPS} 次。<br>` +
+          `${total} ${(practice.mode === 'sentence' || practice.mode === 'quiz') ? '個句子' : '個字'}，每個都打了 ${repsTarget()} 次。<br>` +
           `這次共完成 ${practice.sessionWords} ${(practice.mode === 'sentence' || practice.mode === 'quiz') ? '句' : '字'}、打對 ${practice.sessionReps} 次` +
           (practice.sessionMistakes > 0 ? `、打錯 ${practice.sessionMistakes} 次` : '') +
           '。<br>再來一輪會重新洗牌，沒練熟的字會先出現。';
@@ -3855,6 +3898,17 @@
       practiceModeWordBtn.addEventListener('click', () => setPracticeMode('word'));
       practiceModeSentenceBtn.addEventListener('click', () => setPracticeMode('sentence'));
       practiceModeQuizBtn.addEventListener('click', () => setPracticeMode('quiz'));
+      document.querySelectorAll('#quizRepsToggle button').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          try {
+            localStorage.setItem('jp_vocab_quiz_reps_v1', btn.dataset.reps);
+          } catch (e) {}
+          document.querySelectorAll('#quizRepsToggle button').forEach((b) =>
+            b.classList.toggle('active', b === btn)
+          );
+          updatePracticeDots();
+        });
+      });
       quizSubjectBtns.forEach((btn) => {
         btn.addEventListener('click', () => {
           practice.quizSubject = btn.dataset.subject;
