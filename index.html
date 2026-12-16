@@ -3669,7 +3669,11 @@
         updatePracticeDots();
         updatePracticeSession();
         autoSpeakPractice(item);
-        setTimeout(() => practiceInput.focus({ preventScroll: true }), 60);
+        if (practice.skipFirstFocus) {
+          practice.skipFirstFocus = false;
+        } else {
+          setTimeout(() => practiceInput.focus({ preventScroll: true }), 60);
+        }
       }
 
       function updatePracticeDots() {
@@ -3789,6 +3793,7 @@
       }
 
       function openPractice() {
+        practice.skipFirstFocus = true;
         state.view = 'practice';
         render();
         startPracticeRound();
@@ -3914,9 +3919,13 @@
         checkPracticeInput();
       });
 
-      practiceInput.addEventListener('focus', () => {
-        document.body.classList.add('keyboard-open');
-        setTimeout(() => {
+      function syncKeyboardLayout() {
+        const vv = window.visualViewport;
+        const keyboardOpen =
+          document.activeElement === practiceInput &&
+          vv && vv.height < window.innerHeight * 0.82;
+        document.body.classList.toggle('keyboard-open', !!keyboardOpen);
+        if (keyboardOpen) {
           const card = document.getElementById('practiceCard');
           if (card) {
             window.scrollTo({
@@ -3924,11 +3933,17 @@
               behavior: 'instant'
             });
           }
-        }, 80);
+        }
+      }
+      practiceInput.addEventListener('focus', () => {
+        setTimeout(syncKeyboardLayout, 350);
       });
       practiceInput.addEventListener('blur', () => {
         setTimeout(() => document.body.classList.remove('keyboard-open'), 120);
       });
+      if (window.visualViewport) {
+        window.visualViewport.addEventListener('resize', syncKeyboardLayout);
+      }
 
       practiceInput.addEventListener('keydown', (e) => {
         if (practice.composing || e.isComposing || e.keyCode === 229) return;
