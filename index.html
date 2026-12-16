@@ -3360,7 +3360,7 @@
         practicePos.textContent = item.pos || '';
         const doneCount = practiceCount(item);
         practiceMeaning.textContent =
-          (isStarredItem(item) ? '★ 待加強　·　' : '') +
+          (isStarredItem(item) ? '★　' : '') +
           (isSentence
             ? `${item.word}${item.reading ? '（' + item.reading + '）' : ''}　`
             : '') +
