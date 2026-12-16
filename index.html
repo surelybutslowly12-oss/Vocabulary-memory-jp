@@ -514,6 +514,15 @@
       line-height: 1.5;
     }
     .practice-word .ch { transition: color 0.08s ease; }
+    .practice-word ruby { ruby-align: center; }
+    .practice-word rt {
+      font-size: 0.42em;
+      font-weight: 600;
+      color: #c2410c;
+      letter-spacing: 0.02em;
+    }
+    .practice-word .ch.ok rt { color: var(--accent); }
+    .practice-word .ch.bad rt { color: var(--danger); }
     .practice-word .ch.ok { color: var(--accent); }
     .practice-word .ch.bad {
       color: var(--danger);
@@ -1179,8 +1188,19 @@
         <button id="practiceModeReadingBtn" class="pill-toggle active" type="button">打讀音（假名）</button>
         <button id="practiceModeWordBtn" class="pill-toggle" type="button">打單字</button>
         <button id="practiceModeSentenceBtn" class="pill-toggle" type="button">打句子</button>
+        <button id="practiceModeQuizBtn" class="pill-toggle" type="button">過去問</button>
         <span class="controls-spacer"></span>
         <button id="practiceAutoSpeakBtn" class="pill-toggle active" type="button" title="打字時自動朗讀">自動朗讀</button>
+      </div>
+
+      <div id="quizSubjectRow" class="practice-controls" style="display: none; margin-top: -6px;">
+        <span class="controls-label">科目</span>
+        <button class="pill-toggle quiz-subject-btn active" type="button" data-subject="ALL">全部</button>
+        <button class="pill-toggle quiz-subject-btn" type="button" data-subject="計画">計画</button>
+        <button class="pill-toggle quiz-subject-btn" type="button" data-subject="法規">法規</button>
+        <button class="pill-toggle quiz-subject-btn" type="button" data-subject="構造">構造</button>
+        <button class="pill-toggle quiz-subject-btn" type="button" data-subject="施工">施工</button>
+        <button class="pill-toggle quiz-subject-btn" type="button" data-subject="事例">事例</button>
       </div>
 
       <div id="practiceCard" class="practice-card">
@@ -1559,6 +1579,9 @@
       const practiceModeReadingBtn = document.getElementById('practiceModeReadingBtn');
       const practiceModeWordBtn = document.getElementById('practiceModeWordBtn');
       const practiceModeSentenceBtn = document.getElementById('practiceModeSentenceBtn');
+      const practiceModeQuizBtn = document.getElementById('practiceModeQuizBtn');
+      const quizSubjectRow = document.getElementById('quizSubjectRow');
+      const quizSubjectBtns = document.querySelectorAll('.quiz-subject-btn');
       const practiceAutoSpeakBtn = document.getElementById('practiceAutoSpeakBtn');
       const practiceReading = document.getElementById('practiceReading');
       const practiceCard = document.getElementById('practiceCard');
@@ -3148,7 +3171,7 @@
       const practice = {
         scope: 'all', // 'all' | 'day'
         order: 'shuffle', // 'shuffle' | 'list'
-        mode: 'reading', // 'reading' (打讀音) | 'word' (打單字) | 'sentence' (打句子)
+        mode: 'reading', // 'reading' | 'word' | 'sentence' | 'quiz' (過去問)
         composing: false, // IME composition in progress
         queue: [],
         index: 0,
@@ -3159,6 +3182,7 @@
         sessionReps: 0,
         sessionMistakes: 0,
         autoSpeak: localStorage.getItem('jp_vocab_practice_sound_v1') !== 'off',
+        quizSubject: 'ALL',
         stats: loadPracticeStats()
       };
 
@@ -3192,6 +3216,7 @@
 
       function practiceKey(item) {
         if (!item) return '';
+        if (item.id && String(item.id).startsWith('quiz|')) return item.id;
         const word = String(item.word || '').trim();
         const reading = String(item.reading || '').trim();
         return reading ? word + '|' + reading : word;
@@ -3217,6 +3242,189 @@
         return keys.some((k) => map[k] && map[k].starred);
       }
 
+      // ---- 過去問 mode: 結論 + 特別解説 sentences from architect-quiz-note ----
+      // Data stays in the private repo; fetched with the same sync token.
+      // Furigana dictionary is read from the quiz app page (same origin),
+      // so readings match that app and update with it.
+      let quizChunks = null; // [{id, text, zh, label, meta}]
+      let quizLoading = null;
+      let furiganaDict = null;
+
+      function stripTags(str) {
+        return String(str || '')
+          .replace(/<[^>]*>/g, '')
+          .replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+          .replace(/&amp;/g, '&').replace(/&quot;/g, '"')
+          .replace(/\s+/g, ' ')
+          .trim();
+      }
+
+      function splitJaSentences(text) {
+        const clean = stripTags(text)
+          .replace(/^[○×]\s*/, '')
+          .replace(/≧/g, '>=').replace(/≦/g, '<=')
+          .replace(/㎡/g, 'm2').replace(/㎥/g, 'm3');
+        if (!clean) return [];
+        const parts = clean.match(/[^。！？]+[。！？]?/g) || [];
+        const out = [];
+        for (const part of parts) {
+          let rest = part.trim();
+          while (rest.length > 110) {
+            const cut = rest.lastIndexOf('、', 110);
+            if (cut < 30) break;
+            out.push(rest.slice(0, cut + 1));
+            rest = rest.slice(cut + 1);
+          }
+          if (rest.length >= 4) out.push(rest);
+        }
+        return out;
+      }
+
+      function buildQuizChunks(questions) {
+        const chunks = [];
+        for (const q of questions || []) {
+          if (!q || !q.id) continue;
+          const meta = [q.subject, q.topic, q.year, q.questionNo ? 'No.' + q.questionNo : '']
+            .filter(Boolean).join('・');
+          const add = (ja, zh, label) => {
+            for (const sentence of splitJaSentences(ja)) {
+              chunks.push({
+                id: 'quiz|' + q.id + '|' + label + '|' + sentence,
+                text: sentence,
+                zh: stripTags(zh),
+                label,
+                meta,
+                subject: q.subject || ''
+              });
+            }
+          };
+          add(q.jaSummary || q.summary, q.zhSummary, '結論');
+          const notes = Array.isArray(q.jaOptionNotes) ? q.jaOptionNotes : (q.optionNotes || []);
+          const zhNotes = Array.isArray(q.zhOptionNotes) ? q.zhOptionNotes : [];
+          notes.forEach((note, i) => add(note, zhNotes[i], '特別解説'));
+          add(q.jaMnemonic || q.mnemonic, q.zhMnemonic, '語呂');
+        }
+        return chunks;
+      }
+
+      async function loadQuizData(force) {
+        if (quizChunks && !force) return quizChunks;
+        if (quizLoading) return quizLoading;
+        quizLoading = (async () => {
+          if (!force) {
+            try {
+              const cached = JSON.parse(
+                localStorage.getItem('jp_vocab_quiz_cache_v1') || 'null'
+              );
+              if (cached && Array.isArray(cached.chunks) && cached.chunks.length &&
+                  Date.now() - cached.at < 24 * 3600 * 1000) {
+                quizChunks = cached.chunks;
+                if (cached.dict) setFuriganaDict(cached.dict);
+                return quizChunks;
+              }
+            } catch (e) {}
+          }
+          if (!syncConfig.token) throw new Error('no-token');
+          const url =
+            'https://api.github.com/repos/' + SYNC_TARGET.owner + '/' +
+            SYNC_TARGET.repo + '/contents/architect-quiz-note.json?ref=' +
+            encodeURIComponent(SYNC_TARGET.branch);
+          const res = await fetch(url, {
+            headers: syncHeaders('application/vnd.github.raw+json'),
+            cache: 'no-store'
+          });
+          if (!res.ok) throw new Error('fetch-' + res.status);
+          const snap = JSON.parse(await res.text());
+          quizChunks = buildQuizChunks(snap.questions);
+          let dictText = '';
+          try {
+            const page = await fetch('../architect-quiz-note/', { cache: 'no-store' });
+            if (page.ok) {
+              const html = await page.text();
+              const m = html.match(/FURIGANA_DICT_TEXT = `([\s\S]*?)`;/);
+              if (m) { dictText = m[1]; setFuriganaDict(dictText); }
+            }
+          } catch (e) {}
+          try {
+            localStorage.setItem('jp_vocab_quiz_cache_v1', JSON.stringify({
+              at: Date.now(), chunks: quizChunks, dict: dictText
+            }));
+          } catch (e) {}
+          return quizChunks;
+        })();
+        try {
+          return await quizLoading;
+        } finally {
+          quizLoading = null;
+        }
+      }
+
+      function setFuriganaDict(text) {
+        furiganaDict = new Map();
+        for (const line of String(text).split('\n')) {
+          const i = line.indexOf('\t');
+          if (i > 0) furiganaDict.set(line.slice(0, i), line.slice(i + 1));
+        }
+      }
+
+      // Split text into units with readings (longest dictionary match),
+      // okurigana kept outside the ruby: 行う -> 行（おこな）+ う
+      function furiganaUnits(text) {
+        if (!furiganaDict || !furiganaDict.size) {
+          return String(text).split('').map((ch) => ({ text: ch, reading: '' }));
+        }
+        const units = [];
+        let i = 0;
+        while (i < text.length) {
+          let hit = null;
+          for (let len = Math.min(9, text.length - i); len >= 1; len--) {
+            const cand = text.substr(i, len);
+            if (furiganaDict.has(cand)) { hit = cand; break; }
+          }
+          if (!hit) {
+            units.push({ text: text[i], reading: '' });
+            i++;
+            continue;
+          }
+          const reading = furiganaDict.get(hit);
+          const parts = [];
+          for (const ch of hit) {
+            const isKanji = /[々㐀-䶿一-鿿]/.test(ch);
+            const last = parts[parts.length - 1];
+            if (isKanji && last && last.kanji) last.text += ch;
+            else parts.push({ text: ch, kanji: isKanji });
+          }
+          const kanaOf = (ch) =>
+            ch.replace(/[ァ-ヶ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60));
+          const memo = new Map();
+          const align = (ui, ri) => {
+            if (ui === parts.length) return ri === reading.length ? [] : null;
+            const key = ui + ':' + ri;
+            if (memo.has(key)) return memo.get(key);
+            let out = null;
+            const unit = parts[ui];
+            if (!unit.kanji) {
+              if (reading[ri] === kanaOf(unit.text)) {
+                const rest = align(ui + 1, ri + 1);
+                if (rest) out = [{ text: unit.text, reading: '' }, ...rest];
+              }
+            } else {
+              for (let k = 1; ri + k <= reading.length && !out; k++) {
+                const rest = align(ui + 1, ri + k);
+                if (rest) out = [{ text: unit.text, reading: reading.slice(ri, ri + k) }, ...rest];
+              }
+            }
+            memo.set(key, out);
+            return out;
+          };
+          const aligned = align(0, 0);
+          if (aligned) units.push(...aligned);
+          else units.push({ text: hit, reading });
+          i += hit.length;
+        }
+        return units;
+      }
+
       // Sentence display form: … becomes ... so it can be typed,
       // whitespace removed (Japanese sentences have none).
       function practiceDisplayText(str) {
@@ -3228,6 +3436,9 @@
 
       function practiceTarget(item) {
         if (!item) return '';
+        if (practice.mode === 'quiz') {
+          return practiceDisplayText(item.text);
+        }
         if (practice.mode === 'sentence') {
           return practiceDisplayText(item.example);
         }
@@ -3238,6 +3449,20 @@
       }
 
       function collectPracticeWords() {
+        if (practice.mode === 'quiz') {
+          const items = (quizChunks || []).filter(
+            (chunk) =>
+              practice.quizSubject === 'ALL' || chunk.subject === practice.quizSubject
+          );
+          if (practice.order === 'shuffle') {
+            for (let i = items.length - 1; i > 0; i--) {
+              const j = Math.floor(Math.random() * (i + 1));
+              [items[i], items[j]] = [items[j], items[i]];
+            }
+            items.sort((a, b) => practiceCount(a) - practiceCount(b));
+          }
+          return items;
+        }
         let items;
         if (practice.scope === 'day') {
           items = (state.store[state.currentDate] || []).slice();
@@ -3299,6 +3524,8 @@
           .replace(/；/g, ';')
           .replace(/（/g, '(')
           .replace(/）/g, ')')
+          .replace(/[０-９Ａ-Ｚａ-ｚ]/g, (ch) =>
+            String.fromCharCode(ch.charCodeAt(0) - 0xfee0))
           .replace(/[‘’]/g, "'")
           .replace(/[“”]/g, '"')
           .replace(/\s+/g, '')
@@ -3324,6 +3551,8 @@
         practiceModeReadingBtn.classList.toggle('active', practice.mode === 'reading');
         practiceModeWordBtn.classList.toggle('active', practice.mode === 'word');
         practiceModeSentenceBtn.classList.toggle('active', practice.mode === 'sentence');
+        practiceModeQuizBtn.classList.toggle('active', practice.mode === 'quiz');
+        quizSubjectRow.style.display = practice.mode === 'quiz' ? 'flex' : 'none';
         practiceAutoSpeakBtn.classList.toggle('active', practice.autoSpeak);
 
         const hasWords = practice.queue.length > 0;
@@ -3332,11 +3561,15 @@
         practiceEmpty.style.display = hasWords ? 'none' : 'flex';
         if (!hasWords) {
           practiceEmpty.querySelector('.empty-title').textContent =
-            practice.mode === 'sentence' ? '還沒有例句可以練' : '還沒有單字可以練';
+            practice.mode === 'quiz'
+              ? '過去問資料還沒載入'
+              : practice.mode === 'sentence' ? '還沒有例句可以練' : '還沒有單字可以練';
           practiceEmpty.querySelector('.empty-desc').textContent =
-            practice.mode === 'sentence'
-              ? '這個範圍的單字還沒有例句，換個範圍或先補例句。'
-              : '先輸入一些單字，再回來打字練習。';
+            practice.mode === 'quiz'
+              ? '需要先在 sync 貼好 token，才能抓 architect-quiz-note 的結論和特別解説。'
+              : practice.mode === 'sentence'
+                ? '這個範圍的單字還沒有例句，換個範圍或先補例句。'
+                : '先輸入一些單字，再回來打字練習。';
         }
         if (hasWords) {
           showPracticeWord();
@@ -3354,17 +3587,30 @@
         practice.reps = 0;
         practice.locked = false;
         practice.wasWrong = false;
-        const isSentence = practice.mode === 'sentence';
+        const isSentence = practice.mode === 'sentence' || practice.mode === 'quiz';
+        const isQuiz = practice.mode === 'quiz';
         practiceProgress.textContent =
           `第 ${practice.index + 1} / ${practice.queue.length} ${isSentence ? '句' : '字'}`;
         practiceWord.classList.remove('done-flash');
         practiceReading.classList.remove('done-flash');
         practiceWord.classList.toggle('sentence', isSentence);
         practice.composing = false;
-        practiceWord.innerHTML = (isSentence ? practiceTarget(item) : String(item.word))
-          .split('')
-          .map((ch) => `<span class="ch">${escapeHtml(ch)}</span>`)
-          .join('');
+        if (isQuiz) {
+          practiceWord.innerHTML = furiganaUnits(practiceTarget(item))
+            .map((unit) =>
+              `<span class="ch" data-len="${unit.text.length}">` +
+              (unit.reading
+                ? `<ruby>${escapeHtml(unit.text)}<rt>${escapeHtml(unit.reading)}</rt></ruby>`
+                : escapeHtml(unit.text)) +
+              '</span>'
+            )
+            .join('');
+        } else {
+          practiceWord.innerHTML = (isSentence ? practiceTarget(item) : String(item.word))
+            .split('')
+            .map((ch) => `<span class="ch">${escapeHtml(ch)}</span>`)
+            .join('');
+        }
         practiceReading.innerHTML = String(item.reading || '')
           .split('')
           .map((ch) => `<span class="ch">${escapeHtml(ch)}</span>`)
@@ -3374,15 +3620,18 @@
         practicePos.style.display = item.pos ? 'inline-block' : 'none';
         practicePos.textContent = item.pos || '';
         const doneCount = practiceCount(item);
-        practiceMeaning.textContent =
-          (isStarredItem(item) ? '★　' : '') +
-          (isSentence
-            ? `${item.word}${item.reading ? '（' + item.reading + '）' : ''}　`
-            : '') +
-          (item.meaning || '') + (doneCount > 0 ? `　·　已練 ${doneCount} 輪` : '');
+        practiceMeaning.textContent = isQuiz
+          ? `${item.label}${item.meta ? '　·　' + item.meta : ''}` +
+            (doneCount > 0 ? `　·　已練 ${doneCount} 輪` : '')
+          : (isStarredItem(item) ? '★　' : '') +
+            (isSentence
+              ? `${item.word}${item.reading ? '（' + item.reading + '）' : ''}　`
+              : '') +
+            (item.meaning || '') + (doneCount > 0 ? `　·　已練 ${doneCount} 輪` : '');
         practiceExample.style.display =
-          !isSentence && item.example ? 'block' : 'none';
-        practiceExample.textContent = item.example || '';
+          isQuiz ? (item.zh ? 'block' : 'none')
+            : !isSentence && item.example ? 'block' : 'none';
+        practiceExample.textContent = isQuiz ? (item.zh || '') : (item.example || '');
         practiceInput.value = '';
         practiceInput.className =
           'practice-input' + (isSentence ? ' sentence' : '');
@@ -3392,8 +3641,10 @@
             ? '把讀音打一次（假名）'
             : '把上面的單字打一次';
         practiceSkipBtn.textContent = isSentence ? '跳過這句' : '跳過這字';
-        practiceHint.textContent = isSentence
-          ? '用日文輸入法打整句，打對會自動算一次，不用按 Enter'
+        practiceHint.textContent = isQuiz
+          ? '打結論・特別解説的句子，邊打邊背；打對自動算一次'
+          : isSentence
+            ? '用日文輸入法打整句，打對會自動算一次，不用按 Enter'
           : practice.mode === 'reading' && item.reading
             ? '用日文輸入法打讀音，片假名也可以，打對自動算一次'
             : '用日文輸入法打單字，打對會自動算一次，不用按 Enter';
@@ -3416,7 +3667,7 @@
       function updatePracticeSession() {
         practiceSession.textContent =
           practice.sessionWords > 0 || practice.sessionReps > 0
-            ? `這次已完成 ${practice.sessionWords} ${practice.mode === 'sentence' ? '句' : '字'} · 打對 ${practice.sessionReps} 次` +
+            ? `這次已完成 ${practice.sessionWords} ${(practice.mode === 'sentence' || practice.mode === 'quiz') ? '句' : '字'} · 打對 ${practice.sessionReps} 次` +
               (practice.sessionMistakes > 0 ? ` · 打錯 ${practice.sessionMistakes} 次` : '')
             : '';
       }
@@ -3437,15 +3688,23 @@
         });
         const spans = container.querySelectorAll('.ch');
         let wrong = false;
-        spans.forEach((span, i) => {
+        let pos = 0;
+        spans.forEach((span) => {
+          const len = Number(span.dataset.len || 1);
           span.classList.remove('ok', 'bad');
-          if (i >= typed.length) return;
-          if (!wrong && typed[i] === target[i]) {
-            span.classList.add('ok');
-          } else if (!wrong) {
-            span.classList.add('bad');
-            wrong = true;
+          if (pos < typed.length && !wrong) {
+            const typedPart = typed.slice(pos, pos + len);
+            const targetPart = target.slice(pos, pos + len);
+            if (typedPart === targetPart) {
+              span.classList.add('ok');
+            } else if (targetPart.startsWith(typedPart)) {
+              // partially typed unit, not wrong yet
+            } else {
+              span.classList.add('bad');
+              wrong = true;
+            }
           }
+          pos += len;
         });
         if (typed.length > target.length) wrong = true;
         practiceInput.classList.toggle('wrong', wrong);
@@ -3504,8 +3763,8 @@
         practiceDoneCard.style.display = 'block';
         const total = practice.queue.length;
         practiceDoneDesc.innerHTML =
-          `${total} ${practice.mode === 'sentence' ? '個句子' : '個字'}，每個都打了 ${PRACTICE_REPS} 次。<br>` +
-          `這次共完成 ${practice.sessionWords} ${practice.mode === 'sentence' ? '句' : '字'}、打對 ${practice.sessionReps} 次` +
+          `${total} ${(practice.mode === 'sentence' || practice.mode === 'quiz') ? '個句子' : '個字'}，每個都打了 ${PRACTICE_REPS} 次。<br>` +
+          `這次共完成 ${practice.sessionWords} ${(practice.mode === 'sentence' || practice.mode === 'quiz') ? '句' : '字'}、打對 ${practice.sessionReps} 次` +
           (practice.sessionMistakes > 0 ? `、打錯 ${practice.sessionMistakes} 次` : '') +
           '。<br>再來一輪會重新洗牌，沒練熟的字會先出現。';
         updatePracticeSession();
@@ -3541,15 +3800,28 @@
         practice.order = practice.order === 'shuffle' ? 'list' : 'shuffle';
         startPracticeRound();
       });
-      function setPracticeMode(mode) {
-        if (practice.mode === mode) return;
-        const wasSentence = practice.mode === 'sentence';
+      async function setPracticeMode(mode) {
+        if (practice.mode === mode && mode !== 'quiz') return;
+        const wasRebuild = practice.mode === 'sentence' || practice.mode === 'quiz';
         practice.mode = mode;
         practiceModeReadingBtn.classList.toggle('active', mode === 'reading');
         practiceModeWordBtn.classList.toggle('active', mode === 'word');
         practiceModeSentenceBtn.classList.toggle('active', mode === 'sentence');
-        if (wasSentence || mode === 'sentence') {
-          // Sentence queue only holds items with examples; rebuild it
+        practiceModeQuizBtn.classList.toggle('active', mode === 'quiz');
+        if (mode === 'quiz') {
+          practiceHint.textContent = '過去問資料載入中…';
+          try {
+            await loadQuizData(false);
+          } catch (e) {
+            showToast(
+              e && e.message === 'no-token'
+                ? '先點右上角 sync 貼好 token'
+                : '過去問資料載入失敗'
+            );
+          }
+          if (practice.mode === 'quiz') startPracticeRound();
+        } else if (wasRebuild || mode === 'sentence') {
+          // Sentence/quiz queues differ from word queues; rebuild
           startPracticeRound();
         } else if (currentPracticeItem()) {
           showPracticeWord();
@@ -3558,6 +3830,16 @@
       practiceModeReadingBtn.addEventListener('click', () => setPracticeMode('reading'));
       practiceModeWordBtn.addEventListener('click', () => setPracticeMode('word'));
       practiceModeSentenceBtn.addEventListener('click', () => setPracticeMode('sentence'));
+      practiceModeQuizBtn.addEventListener('click', () => setPracticeMode('quiz'));
+      quizSubjectBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          practice.quizSubject = btn.dataset.subject;
+          quizSubjectBtns.forEach((b) =>
+            b.classList.toggle('active', b.dataset.subject === practice.quizSubject)
+          );
+          if (practice.mode === 'quiz') startPracticeRound();
+        });
+      });
       practiceAutoSpeakBtn.addEventListener('click', () => {
         practice.autoSpeak = !practice.autoSpeak;
         try {
