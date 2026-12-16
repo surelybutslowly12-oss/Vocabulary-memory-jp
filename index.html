@@ -1179,6 +1179,8 @@
         <button id="practiceModeReadingBtn" class="pill-toggle active" type="button">打讀音（假名）</button>
         <button id="practiceModeWordBtn" class="pill-toggle" type="button">打單字</button>
         <button id="practiceModeSentenceBtn" class="pill-toggle" type="button">打句子</button>
+        <span class="controls-spacer"></span>
+        <button id="practiceAutoSpeakBtn" class="pill-toggle active" type="button" title="打字時自動朗讀">自動朗讀</button>
       </div>
 
       <div id="practiceCard" class="practice-card">
@@ -1557,6 +1559,7 @@
       const practiceModeReadingBtn = document.getElementById('practiceModeReadingBtn');
       const practiceModeWordBtn = document.getElementById('practiceModeWordBtn');
       const practiceModeSentenceBtn = document.getElementById('practiceModeSentenceBtn');
+      const practiceAutoSpeakBtn = document.getElementById('practiceAutoSpeakBtn');
       const practiceReading = document.getElementById('practiceReading');
       const practiceCard = document.getElementById('practiceCard');
       const practiceDoneCard = document.getElementById('practiceDoneCard');
@@ -3155,8 +3158,19 @@
         sessionWords: 0,
         sessionReps: 0,
         sessionMistakes: 0,
+        autoSpeak: localStorage.getItem('jp_vocab_practice_sound_v1') !== 'off',
         stats: loadPracticeStats()
       };
+
+      function speakPracticeTarget(item) {
+        if (!item) return;
+        if (practice.mode === 'sentence') speakWord(practiceTarget(item));
+        else speakWord(item.word, item.reading);
+      }
+
+      function autoSpeakPractice(item) {
+        if (practice.autoSpeak) speakPracticeTarget(item);
+      }
 
       function loadPracticeStats() {
         try {
@@ -3310,6 +3324,7 @@
         practiceModeReadingBtn.classList.toggle('active', practice.mode === 'reading');
         practiceModeWordBtn.classList.toggle('active', practice.mode === 'word');
         practiceModeSentenceBtn.classList.toggle('active', practice.mode === 'sentence');
+        practiceAutoSpeakBtn.classList.toggle('active', practice.autoSpeak);
 
         const hasWords = practice.queue.length > 0;
         practiceCard.style.display = hasWords ? 'block' : 'none';
@@ -3384,6 +3399,7 @@
             : '用日文輸入法打單字，打對會自動算一次，不用按 Enter';
         updatePracticeDots();
         updatePracticeSession();
+        autoSpeakPractice(item);
         setTimeout(() => practiceInput.focus({ preventScroll: true }), 60);
       }
 
@@ -3469,6 +3485,7 @@
           }, 700);
         } else {
           practiceHint.textContent = `好，再打 ${PRACTICE_REPS - practice.reps} 次`;
+          autoSpeakPractice(item);
           setTimeout(() => {
             practiceInput.value = '';
             practiceInput.className =
@@ -3501,6 +3518,7 @@
       }
 
       function exitPractice() {
+        if ('speechSynthesis' in window) window.speechSynthesis.cancel();
         state.view = 'day';
         render();
       }
@@ -3540,6 +3558,19 @@
       practiceModeReadingBtn.addEventListener('click', () => setPracticeMode('reading'));
       practiceModeWordBtn.addEventListener('click', () => setPracticeMode('word'));
       practiceModeSentenceBtn.addEventListener('click', () => setPracticeMode('sentence'));
+      practiceAutoSpeakBtn.addEventListener('click', () => {
+        practice.autoSpeak = !practice.autoSpeak;
+        try {
+          localStorage.setItem(
+            'jp_vocab_practice_sound_v1',
+            practice.autoSpeak ? 'on' : 'off'
+          );
+        } catch (e) {}
+        practiceAutoSpeakBtn.classList.toggle('active', practice.autoSpeak);
+        if (practice.autoSpeak) speakPracticeTarget(currentPracticeItem());
+        else if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+        practiceInput.focus({ preventScroll: true });
+      });
 
       practiceSkipBtn.addEventListener('click', () => {
         if (practice.locked) return;
@@ -3549,10 +3580,7 @@
 
       practiceSpeakBtn.addEventListener('click', () => {
         const item = currentPracticeItem();
-        if (item) {
-          if (practice.mode === 'sentence') speakWord(practiceTarget(item));
-          else speakWord(item.word, item.reading);
-        }
+        speakPracticeTarget(item);
         practiceInput.focus({ preventScroll: true });
       });
 
