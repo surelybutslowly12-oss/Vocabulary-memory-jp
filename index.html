@@ -504,6 +504,15 @@
       color: var(--ink);
       word-break: break-word;
     }
+    .practice-word.sentence {
+      font-size: clamp(21px, 5.6vw, 28px);
+      font-weight: 650;
+      line-height: 1.5;
+    }
+    .practice-input.sentence {
+      font-size: 18px;
+      line-height: 1.5;
+    }
     .practice-word .ch { transition: color 0.08s ease; }
     .practice-word .ch.ok { color: var(--accent); }
     .practice-word .ch.bad {
@@ -1169,6 +1178,7 @@
         <span class="controls-label">打什麼</span>
         <button id="practiceModeReadingBtn" class="pill-toggle active" type="button">打讀音（假名）</button>
         <button id="practiceModeWordBtn" class="pill-toggle" type="button">打單字</button>
+        <button id="practiceModeSentenceBtn" class="pill-toggle" type="button">打句子</button>
       </div>
 
       <div id="practiceCard" class="practice-card">
@@ -1546,6 +1556,7 @@
       const practiceOrderBtn = document.getElementById('practiceOrderBtn');
       const practiceModeReadingBtn = document.getElementById('practiceModeReadingBtn');
       const practiceModeWordBtn = document.getElementById('practiceModeWordBtn');
+      const practiceModeSentenceBtn = document.getElementById('practiceModeSentenceBtn');
       const practiceReading = document.getElementById('practiceReading');
       const practiceCard = document.getElementById('practiceCard');
       const practiceDoneCard = document.getElementById('practiceDoneCard');
@@ -3134,7 +3145,7 @@
       const practice = {
         scope: 'all', // 'all' | 'day'
         order: 'shuffle', // 'shuffle' | 'list'
-        mode: 'reading', // 'reading' (打讀音/假名) | 'word' (打單字)
+        mode: 'reading', // 'reading' (打讀音) | 'word' (打單字) | 'sentence' (打句子)
         composing: false, // IME composition in progress
         queue: [],
         index: 0,
@@ -3192,8 +3203,20 @@
         return keys.some((k) => map[k] && map[k].starred);
       }
 
+      // Sentence display form: … becomes ... so it can be typed,
+      // whitespace removed (Japanese sentences have none).
+      function practiceDisplayText(str) {
+        return String(str || '')
+          .replace(/…/g, '...')
+          .replace(/\s+/g, '')
+          .trim();
+      }
+
       function practiceTarget(item) {
         if (!item) return '';
+        if (practice.mode === 'sentence') {
+          return practiceDisplayText(item.example);
+        }
         if (practice.mode === 'reading' && String(item.reading || '').trim()) {
           return String(item.reading).trim();
         }
@@ -3220,6 +3243,15 @@
             });
         }
         items = items.filter((item) => String(item.word || '').trim());
+        if (practice.mode === 'sentence') {
+          const seenSentences = new Set();
+          items = items.filter((item) => {
+            const sentence = practiceDisplayText(item.example);
+            if (!sentence || seenSentences.has(sentence)) return false;
+            seenSentences.add(sentence);
+            return true;
+          });
+        }
         if (practice.order === 'shuffle') {
           for (let i = items.length - 1; i > 0; i--) {
             const j = Math.floor(Math.random() * (i + 1));
@@ -3242,6 +3274,19 @@
       function normalizeTyped(str) {
         return String(str || '')
           .replace(/[ァ-ヶ]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0x60))
+          .replace(/…/g, '...')
+          .replace(/[〜～]/g, '~')
+          .replace(/[—–－]/g, '-')
+          .replace(/。/g, '.')
+          .replace(/、/g, ',')
+          .replace(/！/g, '!')
+          .replace(/？/g, '?')
+          .replace(/：/g, ':')
+          .replace(/；/g, ';')
+          .replace(/（/g, '(')
+          .replace(/）/g, ')')
+          .replace(/[‘’]/g, "'")
+          .replace(/[“”]/g, '"')
           .replace(/\s+/g, '')
           .trim()
           .toLowerCase();
@@ -3264,11 +3309,20 @@
         practiceOrderBtn.classList.toggle('active', practice.order === 'list');
         practiceModeReadingBtn.classList.toggle('active', practice.mode === 'reading');
         practiceModeWordBtn.classList.toggle('active', practice.mode === 'word');
+        practiceModeSentenceBtn.classList.toggle('active', practice.mode === 'sentence');
 
         const hasWords = practice.queue.length > 0;
         practiceCard.style.display = hasWords ? 'block' : 'none';
         practiceDoneCard.style.display = 'none';
         practiceEmpty.style.display = hasWords ? 'none' : 'flex';
+        if (!hasWords) {
+          practiceEmpty.querySelector('.empty-title').textContent =
+            practice.mode === 'sentence' ? '還沒有例句可以練' : '還沒有單字可以練';
+          practiceEmpty.querySelector('.empty-desc').textContent =
+            practice.mode === 'sentence'
+              ? '這個範圍的單字還沒有例句，換個範圍或先補例句。'
+              : '先輸入一些單字，再回來打字練習。';
+        }
         if (hasWords) {
           showPracticeWord();
         } else {
@@ -3285,12 +3339,14 @@
         practice.reps = 0;
         practice.locked = false;
         practice.wasWrong = false;
+        const isSentence = practice.mode === 'sentence';
         practiceProgress.textContent =
-          `第 ${practice.index + 1} / ${practice.queue.length} 字`;
+          `第 ${practice.index + 1} / ${practice.queue.length} ${isSentence ? '句' : '字'}`;
         practiceWord.classList.remove('done-flash');
         practiceReading.classList.remove('done-flash');
+        practiceWord.classList.toggle('sentence', isSentence);
         practice.composing = false;
-        practiceWord.innerHTML = String(item.word)
+        practiceWord.innerHTML = (isSentence ? practiceTarget(item) : String(item.word))
           .split('')
           .map((ch) => `<span class="ch">${escapeHtml(ch)}</span>`)
           .join('');
@@ -3298,23 +3354,32 @@
           .split('')
           .map((ch) => `<span class="ch">${escapeHtml(ch)}</span>`)
           .join('');
-        practiceReading.style.display = item.reading ? 'block' : 'none';
+        practiceReading.style.display =
+          !isSentence && item.reading ? 'block' : 'none';
         practicePos.style.display = item.pos ? 'inline-block' : 'none';
         practicePos.textContent = item.pos || '';
         const doneCount = practiceCount(item);
         practiceMeaning.textContent =
           (isStarredItem(item) ? '★ 待加強　·　' : '') +
+          (isSentence
+            ? `${item.word}${item.reading ? '（' + item.reading + '）' : ''}　`
+            : '') +
           (item.meaning || '') + (doneCount > 0 ? `　·　已練 ${doneCount} 輪` : '');
-        practiceExample.style.display = item.example ? 'block' : 'none';
+        practiceExample.style.display =
+          !isSentence && item.example ? 'block' : 'none';
         practiceExample.textContent = item.example || '';
         practiceInput.value = '';
-        practiceInput.className = 'practice-input';
-        practiceInput.placeholder =
-          practice.mode === 'reading' && item.reading
+        practiceInput.className =
+          'practice-input' + (isSentence ? ' sentence' : '');
+        practiceInput.placeholder = isSentence
+          ? '把上面的句子打一次'
+          : practice.mode === 'reading' && item.reading
             ? '把讀音打一次（假名）'
             : '把上面的單字打一次';
-        practiceHint.textContent =
-          practice.mode === 'reading' && item.reading
+        practiceSkipBtn.textContent = isSentence ? '跳過這句' : '跳過這字';
+        practiceHint.textContent = isSentence
+          ? '用日文輸入法打整句，打對會自動算一次，不用按 Enter'
+          : practice.mode === 'reading' && item.reading
             ? '用日文輸入法打讀音，片假名也可以，打對自動算一次'
             : '用日文輸入法打單字，打對會自動算一次，不用按 Enter';
         updatePracticeDots();
@@ -3335,7 +3400,7 @@
       function updatePracticeSession() {
         practiceSession.textContent =
           practice.sessionWords > 0 || practice.sessionReps > 0
-            ? `這次已完成 ${practice.sessionWords} 字 · 打對 ${practice.sessionReps} 次` +
+            ? `這次已完成 ${practice.sessionWords} ${practice.mode === 'sentence' ? '句' : '字'} · 打對 ${practice.sessionReps} 次` +
               (practice.sessionMistakes > 0 ? ` · 打錯 ${practice.sessionMistakes} 次` : '')
             : '';
       }
@@ -3406,7 +3471,8 @@
           practiceHint.textContent = `好，再打 ${PRACTICE_REPS - practice.reps} 次`;
           setTimeout(() => {
             practiceInput.value = '';
-            practiceInput.className = 'practice-input';
+            practiceInput.className =
+              'practice-input' + (practice.mode === 'sentence' ? ' sentence' : '');
             practice.wasWrong = false;
             paintPracticeLetters();
             practice.locked = false;
@@ -3421,8 +3487,8 @@
         practiceDoneCard.style.display = 'block';
         const total = practice.queue.length;
         practiceDoneDesc.innerHTML =
-          `${total} 個字，每個都打了 ${PRACTICE_REPS} 次。<br>` +
-          `這次共完成 ${practice.sessionWords} 字、打對 ${practice.sessionReps} 次` +
+          `${total} ${practice.mode === 'sentence' ? '個句子' : '個字'}，每個都打了 ${PRACTICE_REPS} 次。<br>` +
+          `這次共完成 ${practice.sessionWords} ${practice.mode === 'sentence' ? '句' : '字'}、打對 ${practice.sessionReps} 次` +
           (practice.sessionMistakes > 0 ? `、打錯 ${practice.sessionMistakes} 次` : '') +
           '。<br>再來一輪會重新洗牌，沒練熟的字會先出現。';
         updatePracticeSession();
@@ -3457,20 +3523,23 @@
         practice.order = practice.order === 'shuffle' ? 'list' : 'shuffle';
         startPracticeRound();
       });
-      practiceModeReadingBtn.addEventListener('click', () => {
-        if (practice.mode === 'reading') return;
-        practice.mode = 'reading';
-        practiceModeReadingBtn.classList.add('active');
-        practiceModeWordBtn.classList.remove('active');
-        if (currentPracticeItem()) showPracticeWord();
-      });
-      practiceModeWordBtn.addEventListener('click', () => {
-        if (practice.mode === 'word') return;
-        practice.mode = 'word';
-        practiceModeWordBtn.classList.add('active');
-        practiceModeReadingBtn.classList.remove('active');
-        if (currentPracticeItem()) showPracticeWord();
-      });
+      function setPracticeMode(mode) {
+        if (practice.mode === mode) return;
+        const wasSentence = practice.mode === 'sentence';
+        practice.mode = mode;
+        practiceModeReadingBtn.classList.toggle('active', mode === 'reading');
+        practiceModeWordBtn.classList.toggle('active', mode === 'word');
+        practiceModeSentenceBtn.classList.toggle('active', mode === 'sentence');
+        if (wasSentence || mode === 'sentence') {
+          // Sentence queue only holds items with examples; rebuild it
+          startPracticeRound();
+        } else if (currentPracticeItem()) {
+          showPracticeWord();
+        }
+      }
+      practiceModeReadingBtn.addEventListener('click', () => setPracticeMode('reading'));
+      practiceModeWordBtn.addEventListener('click', () => setPracticeMode('word'));
+      practiceModeSentenceBtn.addEventListener('click', () => setPracticeMode('sentence'));
 
       practiceSkipBtn.addEventListener('click', () => {
         if (practice.locked) return;
@@ -3480,7 +3549,10 @@
 
       practiceSpeakBtn.addEventListener('click', () => {
         const item = currentPracticeItem();
-        if (item) speakWord(item.word, item.reading);
+        if (item) {
+          if (practice.mode === 'sentence') speakWord(practiceTarget(item));
+          else speakWord(item.word, item.reading);
+        }
         practiceInput.focus({ preventScroll: true });
       });
 
