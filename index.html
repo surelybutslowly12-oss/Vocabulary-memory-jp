@@ -3419,6 +3419,12 @@
         if (/不適当|誤りである|誤っている|間違いである|正しくない|該当しない|選択肢|正答/.test(t)) {
           return '';
         }
+        if (/確認する|覚える|注意する|したがって|よって、|つまり、|ポイントは|覚え方/.test(t)) {
+          return '';
+        }
+        if (/^[イロハニ]は/.test(t) || /、。$/.test(t) || /で誤り。?$/.test(t)) {
+          return '';
+        }
         t = t
           .replace(/(であり|であるため|のため|ため|ので|から)、?[^、。]*適当である。?$/, 'である。')
           .replace(/は正しく適当である。?$/, 'である。')
@@ -3463,7 +3469,7 @@
           const notes = Array.isArray(q.jaOptionNotes) ? q.jaOptionNotes : (q.optionNotes || []);
           const zhNotes = Array.isArray(q.zhOptionNotes) ? q.zhOptionNotes : [];
           notes.forEach((note, i) => add(note, zhNotes[i], '特別解説'));
-          add(q.jaMnemonic || q.mnemonic, q.zhMnemonic, '語呂');
+          // 語呂 is a memory hint, not a factual statement: excluded
         }
         const seen = new Set();
         return chunks.filter((chunk) => {
@@ -3480,7 +3486,7 @@
           if (!force) {
             try {
               const cached = JSON.parse(
-                localStorage.getItem('jp_vocab_quiz_cache_v3') || 'null'
+                localStorage.getItem('jp_vocab_quiz_cache_v4') || 'null'
               );
               if (cached && Array.isArray(cached.chunks) && cached.chunks.length &&
                   Date.now() - cached.at < 24 * 3600 * 1000) {
@@ -3512,7 +3518,7 @@
             }
           } catch (e) {}
           try {
-            localStorage.setItem('jp_vocab_quiz_cache_v3', JSON.stringify({
+            localStorage.setItem('jp_vocab_quiz_cache_v4', JSON.stringify({
               at: Date.now(), chunks: quizChunks, dict: dictText
             }));
           } catch (e) {}
