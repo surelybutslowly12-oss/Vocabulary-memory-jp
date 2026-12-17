@@ -3425,6 +3425,17 @@
         if (/^[イロハニ]は/.test(t) || /、。$/.test(t) || /で誤り。?$/.test(t)) {
           return '';
         }
+        // fragments, calculations, and context-less pieces are not
+        // understandable knowledge statements on their own
+        if (
+          /計算誤り|正しくは|適合しない|記述は|^[①-⑩]|\$/.test(t) ||
+          (t.match(/（/g) || []).length !== (t.match(/）/g) || []).length ||
+          /(観点|適用|確保|組合せ|目安)である。?$/.test(t) ||
+          /を[^、。]{1,10}である。?$/.test(t) ||
+          /、$/.test(t)
+        ) {
+          return '';
+        }
         t = t
           .replace(/(であり|であるため|のため|ため|ので|から)、?[^、。]*適当である。?$/, 'である。')
           .replace(/は正しく適当である。?$/, 'である。')
@@ -3440,7 +3451,7 @@
           .replace(/で正しい。?$/, 'である。')
           .replace(/は正しい。?$/, '。');
         if (/適当である|正しい。?$/.test(t)) return '';
-        if (t.length < 10) return '';
+        if (t.length < 16) return '';
         if (!/[。！？]$/.test(t)) t += '。';
         return t;
       }
@@ -3486,7 +3497,7 @@
           if (!force) {
             try {
               const cached = JSON.parse(
-                localStorage.getItem('jp_vocab_quiz_cache_v4') || 'null'
+                localStorage.getItem('jp_vocab_quiz_cache_v5') || 'null'
               );
               if (cached && Array.isArray(cached.chunks) && cached.chunks.length &&
                   Date.now() - cached.at < 24 * 3600 * 1000) {
@@ -3518,7 +3529,7 @@
             }
           } catch (e) {}
           try {
-            localStorage.setItem('jp_vocab_quiz_cache_v4', JSON.stringify({
+            localStorage.setItem('jp_vocab_quiz_cache_v5', JSON.stringify({
               at: Date.now(), chunks: quizChunks, dict: dictText
             }));
           } catch (e) {}
