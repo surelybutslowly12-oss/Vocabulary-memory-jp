@@ -3420,11 +3420,19 @@
           return '';
         }
         t = t
+          .replace(/(であり|であるため|のため|ため|ので|から)、?[^、。]*適当である。?$/, 'である。')
+          .replace(/は正しく適当である。?$/, 'である。')
+          .replace(/であり適当である。?$/, 'である。')
+          .replace(/として適当である。?$/, 'である。')
+          .replace(/を満たし適当である。?$/, 'を満たす。')
+          .replace(/に合致し適当である。?$/, 'に合致する。')
+          .replace(/関係し適当である。?$/, '関係する。')
+          .replace(/とれており適当である。?$/, 'とれている。')
           .replace(/のは適当である。?$/, '。')
-          .replace(/のは正しい。?$/, '。')
-          .replace(/ため、適当である。?$/, '。')
-          .replace(/ので、適当である。?$/, '。')
-          .replace(/、適当である。?$/, '。');
+          .replace(/[はが]適当である。?$/, 'である。')
+          .replace(/、適当である。?$/, '。')
+          .replace(/で正しい。?$/, 'である。')
+          .replace(/は正しい。?$/, '。');
         if (/適当である|正しい。?$/.test(t)) return '';
         if (t.length < 10) return '';
         if (!/[。！？]$/.test(t)) t += '。';
@@ -3472,7 +3480,7 @@
           if (!force) {
             try {
               const cached = JSON.parse(
-                localStorage.getItem('jp_vocab_quiz_cache_v2') || 'null'
+                localStorage.getItem('jp_vocab_quiz_cache_v3') || 'null'
               );
               if (cached && Array.isArray(cached.chunks) && cached.chunks.length &&
                   Date.now() - cached.at < 24 * 3600 * 1000) {
@@ -3504,7 +3512,7 @@
             }
           } catch (e) {}
           try {
-            localStorage.setItem('jp_vocab_quiz_cache_v2', JSON.stringify({
+            localStorage.setItem('jp_vocab_quiz_cache_v3', JSON.stringify({
               at: Date.now(), chunks: quizChunks, dict: dictText
             }));
           } catch (e) {}
