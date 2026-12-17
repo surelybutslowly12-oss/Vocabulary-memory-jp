@@ -373,6 +373,12 @@
       cursor: pointer;
     }
 
+    .vocab-example-zh {
+      font-size: 12.5px;
+      color: var(--faint);
+      margin-top: 2px;
+      line-height: 1.5;
+    }
     .vocab-example {
       margin-top: 8px;
       padding-left: 10px;
@@ -1397,7 +1403,8 @@
 讀音：
 詞性：
 中文意思：
-例句（選填）：</pre>
+例句（選填）：
+例句中文意思（選填）：</pre>
       </div>
 
       <div class="field-row">
@@ -1405,7 +1412,7 @@
         <input id="batchDateInput" class="field-input" type="date" />
       </div>
 
-      <textarea id="batchTextarea" class="batch-textarea" placeholder="單字：曖昧&#10;讀音：あいまい&#10;詞性：な形容詞&#10;中文意思：曖昧的、含糊的&#10;例句（選填）：曖昧な返事をした。&#10;&#10;單字：丁寧&#10;讀音：ていねい&#10;詞性：な形容詞&#10;中文意思：禮貌的、仔細的&#10;例句（選填）："></textarea>
+      <textarea id="batchTextarea" class="batch-textarea" placeholder="單字：曖昧&#10;讀音：あいまい&#10;詞性：な形容詞&#10;中文意思：曖昧的、含糊的&#10;例句（選填）：曖昧な返事をした。&#10;例句中文意思（選填）：他給了曖昧的回覆。&#10;&#10;單字：丁寧&#10;讀音：ていねい&#10;詞性：な形容詞&#10;中文意思：禮貌的、仔細的&#10;例句（選填）："></textarea>
 
       <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 8px; gap: 8px; flex-wrap: wrap;">
         <div style="display: flex; gap: 6px;">
@@ -1799,7 +1806,7 @@
         }
       }
 
-      function makeItem(word, reading, pos, meaning, example) {
+      function makeItem(word, reading, pos, meaning, example, exampleZh) {
         return {
           id: 'w-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7),
           word: String(word || '').trim(),
@@ -1807,6 +1814,7 @@
           pos: String(pos || '').trim(),
           meaning: String(meaning || '').trim() || '（待補充）',
           example: String(example || '').trim(),
+          exampleZh: String(exampleZh || '').trim(),
           updatedAt: new Date().toISOString()
         };
       }
@@ -1817,6 +1825,7 @@
       // 詞性：
       // 中文意思：
       // 例句（選填）：
+      // 例句中文意思（選填）：
       // Also supports pipe-separated lines as fallback.
       function parseBatchInput(rawText) {
         const lines = rawText.split(/\r?\n/);
@@ -1828,6 +1837,7 @@
         const readingRe = /^(?:讀音|読み|假名|reading)\s*[：:]\s*(.*)$/i;
         const posRe = /^(?:詞性|pos)\s*[：:]\s*(.*)$/i;
         const meaningRe = /^(?:中文意思|中文|意思|meaning)\s*[：:]\s*(.*)$/i;
+        const exampleZhRe = /^(?:例句中文意思（選填）|例句中文意思\(選填\)|例句中文意思|例句中文|exampleZh)\s*[：:]\s*(.*)$/i;
         const exampleRe = /^(?:例句（選填）|例句\(選填\)|例句|example)\s*[：:]\s*(.*)$/i;
 
         for (const rawLine of lines) {
@@ -1838,28 +1848,34 @@
           if ((m = line.match(wordRe))) {
             hasKeyFormat = true;
             if (current && current.word) {
-              results.push(makeItem(current.word, current.reading, current.pos, current.meaning, current.example));
+              results.push(makeItem(current.word, current.reading, current.pos, current.meaning, current.example, current.exampleZh));
             }
-            current = { word: m[1].trim(), reading: '', pos: '', meaning: '', example: '' };
+            current = { word: m[1].trim(), reading: '', pos: '', meaning: '', example: '', exampleZh: '' };
           } else if ((m = line.match(readingRe))) {
             hasKeyFormat = true;
-            if (!current) current = { word: '', reading: '', pos: '', meaning: '', example: '' };
+            if (!current) current = { word: '', reading: '', pos: '', meaning: '', example: '', exampleZh: '' };
             current.reading = m[1].trim();
           } else if ((m = line.match(posRe))) {
             hasKeyFormat = true;
-            if (!current) current = { word: '', reading: '', pos: '', meaning: '', example: '' };
+            if (!current) current = { word: '', reading: '', pos: '', meaning: '', example: '', exampleZh: '' };
             current.pos = m[1].trim();
           } else if ((m = line.match(meaningRe))) {
             hasKeyFormat = true;
-            if (!current) current = { word: '', reading: '', pos: '', meaning: '', example: '' };
+            if (!current) current = { word: '', reading: '', pos: '', meaning: '', example: '', exampleZh: '' };
             current.meaning = m[1].trim();
+          } else if ((m = line.match(exampleZhRe))) {
+            hasKeyFormat = true;
+            if (!current) current = { word: '', reading: '', pos: '', meaning: '', example: '', exampleZh: '' };
+            current.exampleZh = m[1].trim();
           } else if ((m = line.match(exampleRe))) {
             hasKeyFormat = true;
-            if (!current) current = { word: '', reading: '', pos: '', meaning: '', example: '' };
+            if (!current) current = { word: '', reading: '', pos: '', meaning: '', example: '', exampleZh: '' };
             current.example = m[1].trim();
           } else if (hasKeyFormat && current) {
             // Continuation line if user wrote a multi-line example or meaning
-            if (current.example) {
+            if (current.exampleZh) {
+              current.exampleZh += ' ' + line;
+            } else if (current.example) {
               current.example += ' ' + line;
             } else if (current.meaning) {
               current.meaning += ' ' + line;
@@ -1868,7 +1884,7 @@
         }
 
         if (current && current.word) {
-          results.push(makeItem(current.word, current.reading, current.pos, current.meaning, current.example));
+          results.push(makeItem(current.word, current.reading, current.pos, current.meaning, current.example, current.exampleZh));
         }
 
         if (hasKeyFormat) {
@@ -1914,6 +1930,9 @@
             if (item.example) {
               lines.push(`例句：${item.example}`);
             }
+            if (item.exampleZh) {
+              lines.push(`例句中文意思：${item.exampleZh}`);
+            }
             return lines.join('\n');
           });
           return `[ ${dateStr} · 共 ${items.length} 字 ]\n\n` + blocks.join('\n\n');
@@ -1928,6 +1947,9 @@
             if (item.example) {
               lines.push(`   > ${item.example}`);
             }
+            if (item.exampleZh) {
+              lines.push(`   > ${item.exampleZh}`);
+            }
           });
           return lines.join('\n');
         }
@@ -1941,6 +1963,9 @@
           lines.push(`   ${item.meaning}`);
           if (item.example) {
             lines.push(`   ex. ${item.example}`);
+          }
+          if (item.exampleZh) {
+            lines.push(`   ${item.exampleZh}`);
           }
           lines.push('');
         });
@@ -1990,7 +2015,8 @@
                 item.word.toLowerCase().includes(q) ||
                 (item.reading && item.reading.toLowerCase().includes(q)) ||
                 item.meaning.toLowerCase().includes(q) ||
-                (item.example && item.example.toLowerCase().includes(q))
+                (item.example && item.example.toLowerCase().includes(q)) ||
+                (item.exampleZh && item.exampleZh.toLowerCase().includes(q))
             )
           : allItems;
 
@@ -2056,6 +2082,7 @@
                 <div class="vocab-body">
                   <div class="${meaningClass}" data-role="meaning">${escapeHtml(item.meaning)}</div>
                   ${item.example ? `<div class="vocab-example">${escapeHtml(item.example)}</div>` : ''}
+                  ${item.exampleZh ? `<div class="vocab-example-zh">${escapeHtml(item.exampleZh)}</div>` : ''}
                 </div>
               </div>
             `;
@@ -2138,6 +2165,7 @@
                 `中文意思：${item.meaning}`
               ];
               if (item.example) lines.push(`例句：${item.example}`);
+              if (item.exampleZh) lines.push(`例句中文意思：${item.exampleZh}`);
               copyText(lines.join('\n'));
             }
           } else if (action === 'delete') {
@@ -2267,7 +2295,7 @@
                 if (!key || existingWords.has(key)) continue;
                 existingWords.add(key);
                 state.store[dateKey].push(
-                  makeItem(item.word, item.reading || '', item.pos || '', item.meaning || '', item.example || '')
+                  makeItem(item.word, item.reading || '', item.pos || '', item.meaning || '', item.example || '', item.exampleZh || '')
                 );
                 addedCount++;
                 addedInDate++;
@@ -2358,7 +2386,7 @@
       batchTextarea.addEventListener('input', updateBatchPreview);
 
       insertTplBtn.addEventListener('click', () => {
-        const tpl = '單字：\n讀音：\n詞性：\n中文意思：\n例句（選填）：';
+        const tpl = '單字：\n讀音：\n詞性：\n中文意思：\n例句（選填）：\n例句中文意思（選填）：';
         const cur = batchTextarea.value.trim();
         batchTextarea.value = cur ? `${cur}\n\n${tpl}` : tpl;
         updateBatchPreview();
@@ -2367,7 +2395,7 @@
 
       fillSampleBtn.addEventListener('click', () => {
         batchTextarea.value =
-          '單字：曖昧\n讀音：あいまい\n詞性：な形容詞\n中文意思：曖昧的、含糊的\n例句（選填）：曖昧な返事をした。\n\n' +
+          '單字：曖昧\n讀音：あいまい\n詞性：な形容詞\n中文意思：曖昧的、含糊的\n例句（選填）：曖昧な返事をした。\n例句中文意思（選填）：他給了曖昧的回覆。\n\n' +
           '單字：丁寧\n讀音：ていねい\n詞性：な形容詞\n中文意思：禮貌的、仔細的\n例句（選填）：丁寧に説明してくれた。\n\n' +
           '單字：遠慮\n読み：えんりょ\n詞性：名詞・動詞\n中文意思：客氣、顧慮；謝絕\n例句（選填）：';
         updateBatchPreview();
@@ -2568,7 +2596,8 @@
           reading: String(raw.reading || ''),
           pos: String(raw.pos || ''),
           meaning: String(raw.meaning || ''),
-          example: String(raw.example || '')
+          example: String(raw.example || ''),
+          exampleZh: String(raw.exampleZh || '')
         };
         if (raw.updatedAt) item.updatedAt = String(raw.updatedAt);
         if (raw.source && typeof raw.source === 'object') item.source = raw.source;
@@ -2805,6 +2834,7 @@
         const completeness = (item) =>
           (item.meaning || '').length +
           (item.example || '').length +
+          (item.exampleZh || '').length +
           (item.pos || '').length +
           (item.reading || '').length +
           (item.source ? 1000 : 0); // keep the lesson link when present
@@ -2933,6 +2963,7 @@
               pos: item.pos || '',
               meaning: item.meaning || '',
               example: item.example || '',
+              exampleZh: item.exampleZh || '',
               updatedAt: item.updatedAt || '',
               source: item.source || null
             }))
@@ -3733,8 +3764,13 @@
             (item.meaning || '') + (doneCount > 0 ? `　·　已練 ${doneCount} 輪` : '');
         practiceExample.style.display =
           isQuiz ? (item.zh ? 'block' : 'none')
-            : !isSentence && item.example ? 'block' : 'none';
-        practiceExample.textContent = isQuiz ? (item.zh || '') : (item.example || '');
+            : practice.mode === 'sentence' ? (item.exampleZh ? 'block' : 'none')
+            : item.example || item.exampleZh ? 'block' : 'none';
+        practiceExample.textContent = isQuiz
+          ? (item.zh || '')
+          : practice.mode === 'sentence'
+            ? (item.exampleZh || '')
+            : [item.example, item.exampleZh].filter(Boolean).join('\n');
         practiceInput.value = '';
         practiceInput.className =
           'practice-input' + (isSentence ? ' sentence' : '');
