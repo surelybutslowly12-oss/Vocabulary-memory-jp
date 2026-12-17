@@ -701,17 +701,27 @@
     /* Practice page is fixed: tapping the input / opening the keyboard
        must not shift or scroll the layout. */
     body.practice-lock {
-      position: fixed;
-      inset: 0;
-      width: 100%;
-      height: 100dvh;
       overflow: hidden;
       overscroll-behavior: none;
+    }
+    /* Anchor the whole shell to the visible viewport. iOS scrolls the
+       visual viewport when the keyboard opens; following its offset and
+       height keeps the practice card in place instead of shifting. */
+    body.practice-lock .app-shell {
+      position: fixed;
+      left: 0;
+      right: 0;
+      top: var(--vv-top, 0px);
+      height: var(--vv-height, 100dvh);
+      min-height: 0;
+      overflow: hidden;
+      padding-bottom: 16px;
     }
     body.keyboard-open .top-header,
     body.keyboard-open .practice-controls,
     body.keyboard-open .practice-session,
     body.keyboard-open .practice-hint,
+    body.keyboard-open .practice-example,
     body.keyboard-open #practiceCard .practice-actions {
       display: none !important;
     }
@@ -4138,7 +4148,20 @@
         checkPracticeInput();
       });
 
+      function trackVisualViewport() {
+        const vv = window.visualViewport;
+        if (!vv) return;
+        document.documentElement.style.setProperty('--vv-height', vv.height + 'px');
+        document.documentElement.style.setProperty('--vv-top', vv.offsetTop + 'px');
+      }
+      if (window.visualViewport) {
+        window.visualViewport.addEventListener('resize', trackVisualViewport);
+        window.visualViewport.addEventListener('scroll', trackVisualViewport);
+      }
+      trackVisualViewport();
+
       function syncKeyboardLayout() {
+        trackVisualViewport();
         const vv = window.visualViewport;
         const coarsePointer =
           window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
