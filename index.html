@@ -3497,7 +3497,7 @@
           if (!force) {
             try {
               const cached = JSON.parse(
-                localStorage.getItem('jp_vocab_quiz_cache_v5') || 'null'
+                localStorage.getItem('jp_vocab_quiz_cache_v6') || 'null'
               );
               if (cached && Array.isArray(cached.chunks) && cached.chunks.length &&
                   Date.now() - cached.at < 24 * 3600 * 1000) {
@@ -3508,17 +3508,46 @@
             } catch (e) {}
           }
           if (!syncConfig.token) throw new Error('no-token');
-          const url =
-            'https://api.github.com/repos/' + SYNC_TARGET.owner + '/' +
-            SYNC_TARGET.repo + '/contents/architect-quiz-note.json?ref=' +
-            encodeURIComponent(SYNC_TARGET.branch);
-          const res = await fetch(url, {
-            headers: syncHeaders('application/vnd.github.raw+json'),
-            cache: 'no-store'
-          });
-          if (!res.ok) throw new Error('fetch-' + res.status);
-          const snap = JSON.parse(await res.text());
-          quizChunks = buildQuizChunks(snap.questions);
+          // Preferred: curated factual statements (quiz-statements.json),
+          // rewritten per question so each sentence stands alone as
+          // understandable knowledge. Fallback: derive from quiz snapshot.
+          quizChunks = null;
+          try {
+            const stmtUrl =
+              'https://api.github.com/repos/' + SYNC_TARGET.owner + '/' +
+              SYNC_TARGET.repo + '/contents/quiz-statements.json?ref=' +
+              encodeURIComponent(SYNC_TARGET.branch);
+            const stmtRes = await fetch(stmtUrl, {
+              headers: syncHeaders('application/vnd.github.raw+json'),
+              cache: 'no-store'
+            });
+            if (stmtRes.ok) {
+              const stmt = JSON.parse(await stmtRes.text());
+              if (stmt && Array.isArray(stmt.statements) && stmt.statements.length) {
+                quizChunks = stmt.statements.map((r) => ({
+                  id: 'quiz|' + r.id + '|知識|' + r.text,
+                  text: r.text,
+                  zh: r.zh || '',
+                  label: '知識',
+                  meta: r.meta || '',
+                  subject: r.subject || ''
+                }));
+              }
+            }
+          } catch (e) {}
+          if (!quizChunks) {
+            const url =
+              'https://api.github.com/repos/' + SYNC_TARGET.owner + '/' +
+              SYNC_TARGET.repo + '/contents/architect-quiz-note.json?ref=' +
+              encodeURIComponent(SYNC_TARGET.branch);
+            const res = await fetch(url, {
+              headers: syncHeaders('application/vnd.github.raw+json'),
+              cache: 'no-store'
+            });
+            if (!res.ok) throw new Error('fetch-' + res.status);
+            const snap = JSON.parse(await res.text());
+            quizChunks = buildQuizChunks(snap.questions);
+          }
           let dictText = '';
           try {
             const page = await fetch('../architect-quiz-note/', { cache: 'no-store' });
@@ -3529,7 +3558,7 @@
             }
           } catch (e) {}
           try {
-            localStorage.setItem('jp_vocab_quiz_cache_v5', JSON.stringify({
+            localStorage.setItem('jp_vocab_quiz_cache_v6', JSON.stringify({
               at: Date.now(), chunks: quizChunks, dict: dictText
             }));
           } catch (e) {}
