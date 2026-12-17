@@ -3405,6 +3405,32 @@
         return out;
       }
 
+      // Turn explanation text into factual statement sentences:
+      // - drop judgement/false statements (〜のは不適当である, 誤り, 正しくない…)
+      //   so typing practice never memorizes a wrong fact
+      // - unwrap 〜のは適当である / 〜のは正しい into the plain statement
+      // - strip ○/× and short labels like 建築可：
+      function factualSentence(sentence) {
+        let t = String(sentence || '').trim();
+        t = t.replace(/^[○×]\s*/, '');
+        t = t.replace(/^[^：:、。]{1,12}[：:]\s*/, (m) =>
+          /可|不可|正答|誤|適当|不適当/.test(m) ? '' : m
+        );
+        if (/不適当|誤りである|誤っている|間違いである|正しくない|該当しない|選択肢|正答/.test(t)) {
+          return '';
+        }
+        t = t
+          .replace(/のは適当である。?$/, '。')
+          .replace(/のは正しい。?$/, '。')
+          .replace(/ため、適当である。?$/, '。')
+          .replace(/ので、適当である。?$/, '。')
+          .replace(/、適当である。?$/, '。');
+        if (/適当である|正しい。?$/.test(t)) return '';
+        if (t.length < 10) return '';
+        if (!/[。！？]$/.test(t)) t += '。';
+        return t;
+      }
+
       function buildQuizChunks(questions) {
         const chunks = [];
         for (const q of questions || []) {
@@ -3412,7 +3438,9 @@
           const meta = [q.subject, q.topic, q.year, q.questionNo ? 'No.' + q.questionNo : '']
             .filter(Boolean).join('・');
           const add = (ja, zh, label) => {
-            for (const sentence of splitJaSentences(ja)) {
+            for (const rawSentence of splitJaSentences(ja)) {
+              const sentence = factualSentence(rawSentence);
+              if (!sentence) continue;
               chunks.push({
                 id: 'quiz|' + q.id + '|' + label + '|' + sentence,
                 text: sentence,
@@ -3429,7 +3457,12 @@
           notes.forEach((note, i) => add(note, zhNotes[i], '特別解説'));
           add(q.jaMnemonic || q.mnemonic, q.zhMnemonic, '語呂');
         }
-        return chunks;
+        const seen = new Set();
+        return chunks.filter((chunk) => {
+          if (seen.has(chunk.text)) return false;
+          seen.add(chunk.text);
+          return true;
+        });
       }
 
       async function loadQuizData(force) {
@@ -3439,7 +3472,7 @@
           if (!force) {
             try {
               const cached = JSON.parse(
-                localStorage.getItem('jp_vocab_quiz_cache_v1') || 'null'
+                localStorage.getItem('jp_vocab_quiz_cache_v2') || 'null'
               );
               if (cached && Array.isArray(cached.chunks) && cached.chunks.length &&
                   Date.now() - cached.at < 24 * 3600 * 1000) {
@@ -3471,7 +3504,7 @@
             }
           } catch (e) {}
           try {
-            localStorage.setItem('jp_vocab_quiz_cache_v1', JSON.stringify({
+            localStorage.setItem('jp_vocab_quiz_cache_v2', JSON.stringify({
               at: Date.now(), chunks: quizChunks, dict: dictText
             }));
           } catch (e) {}
