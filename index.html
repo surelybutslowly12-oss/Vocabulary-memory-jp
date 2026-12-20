@@ -714,7 +714,7 @@
       top: var(--vv-top, 0px);
       height: var(--vv-height, 100dvh);
       min-height: 0;
-      overflow: hidden;
+      overflow-y: auto;
       padding-bottom: 16px;
     }
     body.keyboard-open .top-header,
@@ -726,6 +726,16 @@
     }
     body.keyboard-open #practiceCard .practice-actions {
       margin-top: 10px;
+    }
+    /* Skip / reps / exit stay pinned to the bottom of the visible
+       viewport, even for long quiz sentences. */
+    #practiceCard .practice-actions {
+      position: sticky;
+      bottom: 8px;
+      z-index: 5;
+      background-color: var(--surface);
+      padding: 8px 4px;
+      border-radius: 14px;
     }
     body.keyboard-open .practice-card {
       padding: 16px 18px 18px;
