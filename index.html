@@ -721,9 +721,11 @@
     body.keyboard-open .practice-controls,
     body.keyboard-open .practice-session,
     body.keyboard-open .practice-hint,
-    body.keyboard-open .practice-example,
-    body.keyboard-open #practiceCard .practice-actions {
+    body.keyboard-open .practice-example {
       display: none !important;
+    }
+    body.keyboard-open #practiceCard .practice-actions {
+      margin-top: 10px;
     }
     body.keyboard-open .practice-card {
       padding: 16px 18px 18px;
@@ -1326,12 +1328,6 @@
         </div>
         <div id="practiceRepLabel" class="practice-rep-label">打第 1 / 3 次</div>
 
-        <input id="practiceInput" class="practice-input" type="text"
-               placeholder="把讀音打一次（假名）"
-               autocomplete="off" autocapitalize="off" autocorrect="off"
-               spellcheck="false" enterkeyhint="done" aria-label="日打練習輸入框" />
-        <div id="practiceHint" class="practice-hint">用日文輸入法打讀音，打對會自動算一次，不用按 Enter</div>
-
         <div class="practice-actions">
           <button id="practiceSkipBtn" class="btn-secondary" type="button">跳過這字</button>
           <span id="quizRepsToggle" class="reps-toggle">
@@ -1341,6 +1337,13 @@
           </span>
           <button id="practiceExitBtn" class="btn-secondary" type="button">結束練習</button>
         </div>
+
+        <input id="practiceInput" class="practice-input" type="text"
+               placeholder="把讀音打一次（假名）"
+               autocomplete="off" autocapitalize="off" autocorrect="off"
+               spellcheck="false" enterkeyhint="done" aria-label="日打練習輸入框" />
+        <div id="practiceHint" class="practice-hint">用日文輸入法打讀音，打對會自動算一次，不用按 Enter</div>
+
       </div>
 
       <div id="practiceDoneCard" class="practice-card" style="display: none;">
@@ -3299,9 +3302,15 @@
       // ---- Typing Practice: see a word, type it 3 times, next word ----
       const PRACTICE_REPS = 3;
       function repsTarget() {
-        if (practice.mode !== 'quiz') return PRACTICE_REPS;
-        const saved = Number(localStorage.getItem('jp_vocab_quiz_reps_v1'));
-        return [1, 2, 3].includes(saved) ? saved : 2;
+        if (practice.mode === 'quiz') {
+          const saved = Number(localStorage.getItem('jp_vocab_quiz_reps_v1'));
+          return [1, 2, 3].includes(saved) ? saved : 2;
+        }
+        if (practice.mode === 'sentence') {
+          const saved = Number(localStorage.getItem('jp_vocab_sentence_reps_v1'));
+          return [1, 2, 3].includes(saved) ? saved : 3;
+        }
+        return PRACTICE_REPS;
       }
       const practice = {
         scope: 'all', // 'all' | 'day'
@@ -3776,7 +3785,8 @@
         practiceModeQuizBtn.classList.toggle('active', practice.mode === 'quiz');
         quizSubjectRow.style.display = practice.mode === 'quiz' ? 'flex' : 'none';
         document.getElementById('quizRepsToggle').style.display =
-          practice.mode === 'quiz' ? 'inline-flex' : 'none';
+          practice.mode === 'quiz' || practice.mode === 'sentence'
+            ? 'inline-flex' : 'none';
         document.querySelectorAll('#quizRepsToggle button').forEach((btn) => {
           btn.classList.toggle('active', Number(btn.dataset.reps) === repsTarget());
         });
@@ -4076,7 +4086,11 @@
       document.querySelectorAll('#quizRepsToggle button').forEach((btn) => {
         btn.addEventListener('click', () => {
           try {
-            localStorage.setItem('jp_vocab_quiz_reps_v1', btn.dataset.reps);
+            localStorage.setItem(
+              practice.mode === 'sentence'
+                ? 'jp_vocab_sentence_reps_v1' : 'jp_vocab_quiz_reps_v1',
+              btn.dataset.reps
+            );
           } catch (e) {}
           document.querySelectorAll('#quizRepsToggle button').forEach((b) =>
             b.classList.toggle('active', b === btn)
