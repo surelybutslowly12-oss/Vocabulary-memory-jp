@@ -1293,6 +1293,7 @@
         <button id="practiceModeWordBtn" class="pill-toggle" type="button">打單字</button>
         <button id="practiceModeSentenceBtn" class="pill-toggle" type="button">打句子</button>
         <button id="practiceModeQuizBtn" class="pill-toggle" type="button">過去問</button>
+        <button id="practiceModePassageBtn" class="pill-toggle" type="button">短文</button>
       </div>
       <div class="practice-controls text-controls">
         <span class="controls-label">範圍</span>
@@ -1698,6 +1699,7 @@
       const practiceModeWordBtn = document.getElementById('practiceModeWordBtn');
       const practiceModeSentenceBtn = document.getElementById('practiceModeSentenceBtn');
       const practiceModeQuizBtn = document.getElementById('practiceModeQuizBtn');
+      const practiceModePassageBtn = document.getElementById('practiceModePassageBtn');
       const quizSubjectRow = document.getElementById('quizSubjectRow');
       const quizSubjectBtns = document.querySelectorAll('.quiz-subject-btn');
       const practiceAutoSpeakBtn = document.getElementById('practiceAutoSpeakBtn');
@@ -3317,6 +3319,10 @@
           const saved = Number(localStorage.getItem('jp_vocab_quiz_reps_v1'));
           return [1, 2, 3].includes(saved) ? saved : 2;
         }
+        if (practice.mode === 'passage') {
+          const saved = Number(localStorage.getItem('jp_vocab_passage_reps_v1'));
+          return [1, 2, 3].includes(saved) ? saved : 1;
+        }
         if (practice.mode === 'sentence') {
           const saved = Number(localStorage.getItem('jp_vocab_sentence_reps_v1'));
           return [1, 2, 3].includes(saved) ? saved : 3;
@@ -3421,6 +3427,29 @@
       // Furigana dictionary is read from the quiz app page (same origin),
       // so readings match that app and update with it.
       let quizChunks = null; // [{id, text, zh, label, meta}]
+      let passageItems = null;
+      async function loadPassages() {
+        if (passageItems) return passageItems;
+        if (!syncConfig.token) throw new Error('no-token');
+        const url = 'https://api.github.com/repos/' + SYNC_TARGET.owner + '/' +
+          SYNC_TARGET.repo + '/contents/daily-passages.json?ref=' +
+          encodeURIComponent(SYNC_TARGET.branch);
+        const res = await fetch(url, {
+          headers: syncHeaders('application/vnd.github.raw+json'),
+          cache: 'no-store'
+        });
+        if (!res.ok) throw new Error('fetch-' + res.status);
+        const data = JSON.parse(await res.text());
+        const today = new Date().toLocaleDateString('sv-SE');
+        passageItems = (data.passages || [])
+          .filter((r) => r.date <= today)
+          .sort((a, b) => b.date.localeCompare(a.date))
+          .map((r) => ({
+            id: 'passage|' + r.date, text: r.text, zh: r.zh || '',
+            label: r.title || '短文', meta: r.date, vocab: r.vocab || []
+          }));
+        return passageItems;
+      }
       let quizLoading = null;
       let furiganaDict = null;
 
@@ -3697,8 +3726,12 @@
 
       function practiceTarget(item) {
         if (!item) return '';
-        if (practice.mode === 'quiz') {
+        if (practice.mode === 'quiz' || practice.mode === 'passage') {
           return practiceDisplayText(item.text);
+        }
+        if (practice.mode === 'passage') {
+          const saved = Number(localStorage.getItem('jp_vocab_passage_reps_v1'));
+          return [1, 2, 3].includes(saved) ? saved : 1;
         }
         if (practice.mode === 'sentence') {
           return practiceDisplayText(item.example);
@@ -3710,6 +3743,9 @@
       }
 
       function collectPracticeWords() {
+        if (practice.mode === 'passage') {
+          return (passageItems || []).slice();
+        }
         if (practice.mode === 'quiz') {
           const items = (quizChunks || []).filter(
             (chunk) =>
@@ -3743,6 +3779,10 @@
             });
         }
         items = items.filter((item) => String(item.word || '').trim());
+        if (practice.mode === 'passage') {
+          const saved = Number(localStorage.getItem('jp_vocab_passage_reps_v1'));
+          return [1, 2, 3].includes(saved) ? saved : 1;
+        }
         if (practice.mode === 'sentence') {
           const seenSentences = new Set();
           items = items.filter((item) => {
@@ -3813,9 +3853,10 @@
         practiceModeWordBtn.classList.toggle('active', practice.mode === 'word');
         practiceModeSentenceBtn.classList.toggle('active', practice.mode === 'sentence');
         practiceModeQuizBtn.classList.toggle('active', practice.mode === 'quiz');
+        practiceModePassageBtn.classList.toggle('active', practice.mode === 'passage');
         quizSubjectRow.style.display = practice.mode === 'quiz' ? 'flex' : 'none';
         document.getElementById('quizRepsToggle').style.display =
-          practice.mode === 'quiz' || practice.mode === 'sentence'
+          practice.mode === 'quiz' || practice.mode === 'sentence' || practice.mode === 'passage'
             ? 'inline-flex' : 'none';
         document.querySelectorAll('#quizRepsToggle button').forEach((btn) => {
           btn.classList.toggle('active', Number(btn.dataset.reps) === repsTarget());
@@ -3830,7 +3871,7 @@
           practiceEmpty.querySelector('.empty-title').textContent =
             practice.mode === 'quiz'
               ? '過去問資料還沒載入'
-              : practice.mode === 'sentence' ? '還沒有例句可以練' : '還沒有單字可以練';
+              : practice.mode === 'passage' ? '還沒有短文' : practice.mode === 'sentence' ? '還沒有例句可以練' : '還沒有單字可以練';
           practiceEmpty.querySelector('.empty-desc').textContent =
             practice.mode === 'quiz'
               ? '需要先在 sync 貼好 token，才能抓 architect-quiz-note 的結論和特別解説。'
@@ -3854,8 +3895,8 @@
         practice.reps = 0;
         practice.locked = false;
         practice.wasWrong = false;
-        const isSentence = practice.mode === 'sentence' || practice.mode === 'quiz';
-        const isQuiz = practice.mode === 'quiz';
+        const isSentence = practice.mode === 'sentence' || practice.mode === 'quiz' || practice.mode === 'passage';
+        const isQuiz = practice.mode === 'quiz' || practice.mode === 'passage';
         practiceProgress.textContent =
           `第 ${practice.index + 1} / ${practice.queue.length} ${isSentence ? '句' : '字'}`;
         practiceWord.classList.remove('done-flash');
@@ -3908,7 +3949,9 @@
           isQuiz ? (item.zh ? 'block' : 'none')
             : practice.mode === 'sentence' ? (item.exampleZh ? 'block' : 'none')
             : item.example || item.exampleZh ? 'block' : 'none';
-        practiceExample.textContent = isQuiz
+        practiceExample.textContent = practice.mode === 'passage'
+          ? [item.zh || '', ...(item.vocab || []).map((v) => `${v.word}（${v.reading}）${v.meaning}`)].join('\n')
+          : isQuiz
           ? (item.zh || '')
           : practice.mode === 'sentence'
             ? (item.exampleZh || '')
@@ -4095,7 +4138,14 @@
         practiceModeWordBtn.classList.toggle('active', mode === 'word');
         practiceModeSentenceBtn.classList.toggle('active', mode === 'sentence');
         practiceModeQuizBtn.classList.toggle('active', mode === 'quiz');
-        if (mode === 'quiz') {
+        practiceModePassageBtn.classList.toggle('active', mode === 'passage');
+        if (mode === 'passage') {
+          practiceHint.textContent = '短文載入中…';
+          try { await loadPassages(); } catch (e) {
+            showToast(e && e.message === 'no-token' ? '先點右上角 sync 貼好 token' : '短文載入失敗');
+          }
+          if (practice.mode === 'passage') startPracticeRound();
+        } else if (mode === 'quiz') {
           practiceHint.textContent = '過去問資料載入中…';
           try {
             await loadQuizData(false);
@@ -4118,12 +4168,15 @@
       practiceModeWordBtn.addEventListener('click', () => setPracticeMode('word'));
       practiceModeSentenceBtn.addEventListener('click', () => setPracticeMode('sentence'));
       practiceModeQuizBtn.addEventListener('click', () => setPracticeMode('quiz'));
+      practiceModePassageBtn.addEventListener('click', () => setPracticeMode('passage'));
       document.querySelectorAll('#quizRepsToggle button').forEach((btn) => {
         btn.addEventListener('click', () => {
           try {
             localStorage.setItem(
               practice.mode === 'sentence'
-                ? 'jp_vocab_sentence_reps_v1' : 'jp_vocab_quiz_reps_v1',
+                ? 'jp_vocab_sentence_reps_v1'
+                : practice.mode === 'passage'
+                  ? 'jp_vocab_passage_reps_v1' : 'jp_vocab_quiz_reps_v1',
               btn.dataset.reps
             );
           } catch (e) {}
