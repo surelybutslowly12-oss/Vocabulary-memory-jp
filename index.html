@@ -555,6 +555,8 @@
       font-size: clamp(23px, 6vw, 32px);
       line-height: 1.3;
     }
+    .practice-word.sentence.s-long { font-size: clamp(18px, 4.8vw, 23px); line-height: 1.5; }
+    .practice-word.sentence.s-xlong { font-size: clamp(16px, 4.3vw, 20px); line-height: 1.5; }
     .practice-word.sentence {
       font-size: clamp(21px, 5.6vw, 28px);
       font-weight: 650;
@@ -751,9 +753,13 @@
       font-size: clamp(21px, 5.5vw, 29px);
     }
     body.keyboard-open .practice-word.sentence {
-      font-size: 20px;
-      line-height: 1.65;
+      font-size: 18px;
+      line-height: 1.55;
     }
+    body.keyboard-open .practice-word.sentence.s-long { font-size: 16px; line-height: 1.5; }
+    body.keyboard-open .practice-word.sentence.s-xlong { font-size: 15px; line-height: 1.45; }
+    body.keyboard-open .practice-progress { display: none; }
+    body.keyboard-open .practice-card { max-height: 100%; overflow-y: auto; }
     body.keyboard-open .practice-meaning { margin-top: 8px; }
     body.keyboard-open .practice-dots { margin-top: 10px; }
     body.keyboard-open .practice-input { margin-top: 10px; }
@@ -3906,6 +3912,8 @@
           (n, ch) => n + (ch.charCodeAt(0) > 0x2e7f ? 2 : 1), 0);
         practiceWord.classList.toggle('long', !isSentence && targetLen > 18 && targetLen <= 28);
         practiceWord.classList.toggle('xlong', !isSentence && targetLen > 28);
+        practiceWord.classList.toggle('s-long', isSentence && targetLen > 90 && targetLen <= 150);
+        practiceWord.classList.toggle('s-xlong', isSentence && targetLen > 150);
         practice.composing = false;
         if (isQuiz) {
           practiceWord.innerHTML = furiganaUnits(practiceTarget(item))
